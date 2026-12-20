@@ -1,0 +1,10 @@
+{
+  "id": "dolce-calendar",
+  "name": "Dolce Calendar",
+  "version": "0.2.0",
+  "minAppVersion": "1.6.0",
+  "description": "Embed a rolling week in notes, drag local events, and optionally edit Google Calendar events.",
+  "author": "Norason",
+  "fundingUrl": "https://portaly.cc/norason/support",
+  "isDesktopOnly": true
+}
