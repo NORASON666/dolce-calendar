@@ -47,7 +47,13 @@ function parse(text, file) {
   if (key(at(e.d)) === e.d && e.a < e.b && e.b <= 1440) return e;
 }
 const { requestUrl, MarkdownRenderChild } = require("obsidian");
-const base = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+const base = "https://www.googleapis.com/calendar/v3";
+const primary = () => ({
+  id: "primary",
+  name: "主日曆",
+  color: "#6654df",
+  enabled: true,
+});
 function remote(x) {
   if (x.status === "cancelled" || (x.eventType && x.eventType !== "default"))
     return;
@@ -131,6 +137,7 @@ class Cloud {
   constructor(plugin) {
     this.plugin = plugin;
     this.items = [];
+    this.calendars = [primary()];
     this.views = new Set();
     this.status = "連接 Google";
   }
@@ -140,7 +147,7 @@ class Cloud {
     if (changed) this.render();
     for (const v of this.views) {
       v.cloudBtn.textContent = msg;
-      if (v.cols && !v.dragging) v.paint();
+      if ((v.cols || v.monthMode) && !v.dragging) v.paint();
     }
   }
   clear() {
@@ -150,6 +157,7 @@ class Cloud {
     this.server = null;
     this.session = null;
     this.items = [];
+    this.calendars = [primary()];
     this.show("連接 Google");
   }
   restore() {
@@ -208,11 +216,31 @@ class Cloud {
           this.status +
           " · 已載入 " +
           this.items.length +
-          " 筆 · 主日曆每分鐘更新。Google 行程變更會直接寫回。",
+          " 筆 · 所選日曆每分鐘更新。Google 行程變更會直接寫回。",
       });
       r.createEl("p", {
         text: this.session.remember ? "已記住此裝置的連線" : "僅本次使用",
       });
+      if (!this.session.multi)
+        r.createEl("small", {
+          text: "若需其他日曆，請中斷後勾選多日曆再授權。",
+        });
+      for (const cal of this.calendars) {
+        const row = r.createEl("label", { cls: "dp-choice" });
+        const toggle = row.createEl("input", { attr: { type: "checkbox" } });
+        toggle.checked = cal.enabled;
+        toggle.disabled = cal.id === "primary";
+        row.createEl("i").style.backgroundColor = cal.color;
+        row.createSpan({ text: cal.name });
+        toggle.onchange = () => {
+          cal.enabled = toggle.checked;
+          if (!cal.enabled) {
+            this.items = this.items.filter((e) => e.calendar !== cal.id);
+            this.show("Google · 更新中");
+          }
+          this.pull();
+        };
+      }
       btn(r, "立即同步", () => this.pull());
       btn(r, "中斷並清除連線", () => this.disconnect());
       return;
@@ -227,6 +255,11 @@ class Cloud {
       });
       return;
     }
+    const multi = r
+      .createEl("label", {
+        text: "多日曆 · 另授權讀取日曆清單，僅載入自己擁有的日曆",
+      })
+      .createEl("input", { attr: { type: "checkbox" } });
     if (OFFICIAL) {
       r.createEl("p", {
         text: "在瀏覽器選擇帳號並授權主日曆。Dolce 授權服務會代為交換及更新權杖，行程直接與 Google 同步。",
@@ -259,7 +292,11 @@ class Cloud {
             return;
           }
           this.connect(
-            { client_id: OFFICIAL.client_id, managed: true },
+            {
+              client_id: OFFICIAL.client_id,
+              managed: true,
+              multi: multi.checked,
+            },
             keep.checked,
           );
         } catch {
@@ -351,10 +388,13 @@ class Cloud {
         return;
       }
       id.value = secret.value = "";
-      this.connect(data, remember.checked);
+      this.connect({ ...data, multi: multi.checked }, remember.checked);
     }).addClass("mod-cta");
   }
-  connect({ client_id, client_secret, managed = false }, remember = false) {
+  connect(
+    { client_id, client_secret, managed = false, multi = false },
+    remember = false,
+  ) {
     this.clear();
     const crypto = require("crypto"),
       random = () => crypto.randomBytes(32).toString("base64url"),
@@ -392,6 +432,7 @@ class Cloud {
           client_secret,
           remember,
           managed,
+          multi,
         });
         try {
           await this.token(s, {
@@ -415,6 +456,7 @@ class Cloud {
                   client_id,
                   client_secret,
                   managed,
+                  multi,
                   refresh: s.refresh,
                 }),
               );
@@ -462,7 +504,11 @@ class Cloud {
             redirect_uri,
             state,
             response_type: "code",
-            scope: "https://www.googleapis.com/auth/calendar.events.owned",
+            scope:
+              "https://www.googleapis.com/auth/calendar.events.owned" +
+              (multi
+                ? " https://www.googleapis.com/auth/calendar.calendarlist.readonly"
+                : ""),
             access_type: "offline",
             prompt: "consent",
             code_challenge_method: "S256",
@@ -502,7 +548,7 @@ class Cloud {
     s.refresh = data.refresh_token || s.refresh;
     s.until = Date.now() + (data.expires_in - 60) * 1000;
   }
-  async api(s, path, method = "GET", body, etag) {
+  async api(s, path, method = "GET", body, etag, calendar = "primary") {
     if (!s || this.session !== s) throw Error();
     if (Date.now() > s.until)
       await this.token(s, {
@@ -511,7 +557,12 @@ class Cloud {
       });
     if (this.session !== s) throw Error();
     const res = await requestUrl({
-      url: base + path,
+      url:
+        base +
+        (calendar === null
+          ? "/users/me/calendarList"
+          : "/calendars/" + encodeURIComponent(calendar) + "/events") +
+        path,
       method,
       headers: {
         Authorization: "Bearer " + s.access,
@@ -532,22 +583,84 @@ class Cloud {
     try {
       const now = new Date(),
         rows = [];
-      let pageToken;
-      do {
-        const q = new URLSearchParams({
-          timeMin: day(now, -90).toISOString(),
-          timeMax: day(now, 366).toISOString(),
-          singleEvents: "true",
-          maxResults: "1000",
-          ...(pageToken ? { pageToken } : {}),
-        });
-        const data = await this.api(s, "?" + q);
-        rows.push(...data.items.map(remote).filter(Boolean));
-        pageToken = data.nextPageToken;
-      } while (pageToken);
+      let partial = false;
+      if (s.multi && !s.loaded) {
+        const calendars = [primary()];
+        let token;
+        try {
+          do {
+            const q = new URLSearchParams({
+              minAccessRole: "owner",
+              maxResults: "250",
+              ...(token ? { pageToken: token } : {}),
+            });
+            const data = await this.api(s, "?" + q, "GET", null, null, null);
+            for (const item of data.items || []) {
+              if (!item.id || item.accessRole !== "owner" || item.deleted)
+                continue;
+              const cal = {
+                id: item.primary ? "primary" : item.id,
+                name: item.summaryOverride || item.summary || "Google",
+                color: /^#[0-9a-f]{6}$/i.test(item.backgroundColor)
+                  ? item.backgroundColor
+                  : "#566fd8",
+                enabled: !!item.primary,
+              };
+              if (item.primary) calendars[0] = cal;
+              else calendars.push(cal);
+            }
+            token = data.nextPageToken;
+          } while (token);
+          if (s !== this.session || s.ticket !== ticket) return;
+          this.calendars = calendars;
+          s.loaded = true;
+          this.render();
+        } catch {
+          partial = true;
+        }
+      }
+      for (const cal of this.calendars.filter((c) => c.enabled)) {
+        try {
+          let pageToken;
+          do {
+            const q = new URLSearchParams({
+              timeMin: day(now, -90).toISOString(),
+              timeMax: day(now, 366).toISOString(),
+              singleEvents: "true",
+              maxResults: "1000",
+              ...(pageToken ? { pageToken } : {}),
+            });
+            const data = await this.api(s, "?" + q, "GET", null, null, cal.id);
+            for (const x of data.items || []) {
+              const e = remote(x);
+              if (e)
+                rows.push({
+                  ...e,
+                  calendar: cal.id,
+                  calendarName: cal.name,
+                  hue: cal.color,
+                });
+            }
+            pageToken = data.nextPageToken;
+          } while (pageToken);
+        } catch (err) {
+          if (cal.id === "primary") throw err;
+          partial = true;
+          if (s === this.session)
+            rows.push(
+              ...this.items
+                .filter((e) => e.calendar === cal.id)
+                .map((e) => ({ ...e, locked: true })),
+            );
+        }
+      }
       if (this.session === s && ticket === s.ticket) {
         this.items = rows;
-        this.show("Google ✓ · " + rows.length + " 筆");
+        this.show(
+          partial
+            ? "Google · 部分日曆未更新"
+            : "Google ✓ · " + rows.length + " 筆",
+        );
       }
     } catch (err) {
       if (this.session === s && ticket === s.ticket)
@@ -562,6 +675,8 @@ class Cloud {
   }
   async write(e, remove = false) {
     if (
+      (e.calendar &&
+        !this.calendars.some((c) => c.id === e.calendar && c.enabled)) ||
       e.locked ||
       !this.session ||
       (e.id && !e.etag) ||
@@ -597,6 +712,7 @@ class Cloud {
         remove ? "DELETE" : e.id ? "PATCH" : "POST",
         body,
         e.etag,
+        e.calendar || "primary",
       );
     } catch (err) {
       await this.pull();
@@ -619,6 +735,8 @@ class Edit extends Modal {
   onOpen() {
     const { contentEl: r, e } = this;
     r.addClass("dc-edit");
+    if (e.google)
+      r.createEl("small", { text: e.calendarName || "Google Calendar" });
     if (e.locked) {
       this.setTitle(e.t);
       r.createEl("p", {
@@ -654,6 +772,13 @@ class Edit extends Modal {
       c.createEl("option", { text: x, attr: { value: i } }),
     );
     c.value = e.c;
+    const source = r
+      .createEl("label", { text: "Google 日曆" })
+      .createEl("select");
+    for (const cal of this.v.cloud.calendars.filter((c) => c.enabled))
+      source.createEl("option", { text: cal.name, attr: { value: cal.id } });
+    source.value = e.calendar || "primary";
+    source.disabled = !!e.google;
     const target = r.createEl("label", { text: "儲存位置" }).createEl("select");
     target.createEl("option", {
       text: "本機 Markdown",
@@ -661,7 +786,7 @@ class Edit extends Modal {
     });
     if (e.google || this.v.cloud.session)
       target.createEl("option", {
-        text: "Google 主日曆",
+        text: "Google Calendar",
         attr: { value: "google" },
       });
     target.value = e.google ? "google" : "local";
@@ -669,6 +794,7 @@ class Edit extends Modal {
     target.onchange = () => {
       const cloud = target.value === "google";
       c.disabled = cloud;
+      source.parentElement.hidden = !cloud;
       last.parentElement.hidden = all.parentElement.hidden = !cloud;
       a.disabled = b.disabled = cloud && all.checked;
       if (!cloud) {
@@ -677,6 +803,57 @@ class Edit extends Modal {
       }
     };
     all.onchange = target.onchange;
+    target.onchange();
+    let link = e.link;
+    const links = r.createDiv("dp-links");
+    const drawLinks = () => {
+      links.empty();
+      if (e.file) {
+        const refs = this.app.metadataCache.getFileCache(e.file)?.links || [];
+        for (const ref of refs) {
+          const file = this.app.metadataCache.getFirstLinkpathDest(
+            ref.link,
+            e.file.path,
+          );
+          if (file)
+            btn(links, "↗ " + file.basename, () => {
+              this.close();
+              this.app.workspace.getLeaf("tab").openFile(file);
+            });
+        }
+      }
+      btn(links, link ? "關聯 · " + link.basename : "關聯既有筆記", () => {
+        const app = this.app;
+        new (class extends require("obsidian").FuzzySuggestModal {
+          getItems() {
+            return app.vault.getMarkdownFiles().filter((f) => f !== e.file);
+          }
+          getItemText(f) {
+            return f.path;
+          }
+          onChooseItem(f) {
+            link = f;
+            drawLinks();
+          }
+        })(app).open();
+      });
+      if (link)
+        btn(
+          links,
+          "移除待加入的連結",
+          () => {
+            link = null;
+            drawLinks();
+          },
+          "x",
+        );
+    };
+    if (!e.google) drawLinks();
+    const change = target.onchange;
+    target.onchange = () => {
+      change();
+      links.hidden = target.value !== "local";
+    };
     target.onchange();
     const actions = r.createDiv("dc-actions");
     if (e.google) {
@@ -732,6 +909,7 @@ class Edit extends Modal {
       if (
         await this.v.save({
           ...e,
+          link: target.value === "local" ? link : null,
           t: t.value.trim(),
           d: d.value,
           a: all.checked ? 0 : mins(a.value),
@@ -742,6 +920,8 @@ class Edit extends Modal {
               ? last.value
               : undefined,
           google: target.value === "google",
+          calendar:
+            target.value === "google" ? e.calendar || source.value : undefined,
           c: +c.value,
         })
       ) {
@@ -761,8 +941,223 @@ class Edit extends Modal {
     t.focus();
   }
 }
+function decorate(el, e) {
+  if (e.hue) el.style.setProperty("--dp-color", e.hue);
+  if (e.google) {
+    el.addClass("dp-google");
+    el.title = (e.calendarName || "Google") + " · " + title(e);
+  }
+}
 const WithCalendar = (Base) =>
   class extends Base {
+    setMode(mode, anchor) {
+      if (!this.monthMode) this.savedY = this.sc.scrollTop;
+      this.monthMode = mode === "month";
+      this.sel.value = mode;
+      this.box.hidden = this.monthMode;
+      this.monthGrid.hidden = !this.monthMode;
+      this.initialPosition = false;
+      this.go(anchor);
+      if (!this.monthMode) this.sc.scrollTop = this.savedY ?? 7 * this.h;
+    }
+    slide(n) {
+      if (this.monthMode)
+        this.go(
+          new Date(this.first.getFullYear(), this.first.getMonth() + n, 1, 12),
+        );
+      else this.shift(n * this.n);
+    }
+    calendarGrid(root, month, mini) {
+      root.empty();
+      const first = new Date(month.getFullYear(), month.getMonth(), 1, 12);
+      const start = day(first, -(first.getDay() + 6) % 7);
+      const today = key(new Date());
+      const events = [...this.events, ...this.cloud.items].sort(
+        (a, b) => a.a - b.a,
+      );
+      for (const w of "一二三四五六日")
+        root.createSpan({ cls: "dp-weekday", text: w });
+      for (let i = 0; i < 42; i++) {
+        const dt = day(start, i),
+          d = key(dt);
+        const cell = root.createDiv("dp-cell");
+        cell.toggleClass("dp-dim", dt.getMonth() !== month.getMonth());
+        cell.toggleClass("dp-today", d === today);
+        const date = btn(cell, String(dt.getDate()), () => {
+          if (mini) this.go(dt);
+          else this.setMode("1", dt);
+          if (this.contentEl.clientWidth < 820) this.side.hidden = true;
+        });
+        date.setAttribute("aria-label", d);
+        const items = events.filter((e) => e.d <= d && (e.last || e.d) >= d);
+        if (mini) {
+          cell.toggleClass("dp-dot", items.length > 0);
+          continue;
+        }
+        this.dropZone(cell, d);
+        btn(cell, "新增 " + d, () => this.edit(d, 600), "plus").addClass(
+          "dp-plus",
+        );
+        for (const e of items) {
+          const event = btn(
+            cell,
+            (e.allDay ? "全天" : e.d < d ? "→" : time(e.a)) + " " + e.t,
+            () => new Edit(this, e).open(),
+          );
+          event.className = "dp-chip dc-c" + e.c;
+          decorate(event, e);
+        }
+      }
+    }
+    drawMonth() {
+      this.caption.textContent =
+        this.first.getFullYear() + " 年 " + (this.first.getMonth() + 1) + " 月";
+      this.calendarGrid(this.monthGrid, this.first, false);
+    }
+    drawMini() {
+      if (!this.side || this.side.hidden) return;
+      const m = this.miniDate;
+      this.miniTitle.textContent =
+        m.getFullYear() + " / " + pad(m.getMonth() + 1);
+      this.calendarGrid(this.mini, m, true);
+    }
+    sidebar() {
+      const s = this.side;
+      const top = s.createDiv("dp-head");
+      const move = (n) => {
+        this.miniDate = new Date(
+          this.miniDate.getFullYear(),
+          this.miniDate.getMonth() + n,
+          1,
+          12,
+        );
+        this.drawMini();
+      };
+      btn(top, "上個月", () => move(-1), "chevron-left");
+      this.miniTitle = top.createEl("strong");
+      btn(top, "下個月", () => move(1), "chevron-right");
+      this.mini = s.createDiv("dp-mini");
+      const heading = s.createDiv("dp-head");
+      heading.createEl("strong", { text: "待辦排程" });
+      btn(heading, "重新整理待辦", () => this.tasks(), "refresh-cw");
+      s.createEl("small", {
+        text: "拖到日期或時段，也可點選排程。原待辦會保留。",
+      });
+      this.query = s.createEl("input", {
+        attr: {
+          type: "search",
+          placeholder: "搜尋待辦或筆記",
+          "aria-label": "搜尋待辦或筆記",
+        },
+      });
+      this.taskList = s.createDiv();
+      this.query.oninput = () => this.showTasks();
+    }
+    async tasks() {
+      const request = (this.taskRequest = Symbol());
+      const rows = [];
+      this.taskList.setText("正在讀取待辦…");
+      const { vault, metadataCache } = this.app;
+      for (const file of vault.getMarkdownFiles()) {
+        if (
+          request !== this.taskRequest ||
+          this.side.hidden ||
+          !this.side.isConnected
+        )
+          return;
+        if (file.path.startsWith(DIR + "/")) continue;
+        const pending = metadataCache
+          .getFileCache(file)
+          ?.listItems?.filter((i) => i.task === " ");
+        if (!pending?.length) continue;
+        try {
+          const lines = (await vault.cachedRead(file)).split(/\r?\n/);
+          for (const i of pending) {
+            const text = lines[i.position.start.line]
+              ?.match(/\[ \]\s+(.+)/)?.[1]
+              ?.trim();
+            if (text) rows.push({ file, text });
+          }
+        } catch {}
+      }
+      if (request !== this.taskRequest) return;
+      this.rows = rows;
+      this.showTasks();
+    }
+    showTasks() {
+      const q = this.query.value.trim().toLowerCase();
+      const list = this.taskList;
+      list.empty();
+      const matches = (this.rows || []).filter((x) =>
+        (x.text + " " + x.file.path).toLowerCase().includes(q),
+      );
+      if (!matches.length) list.setText("沒有符合的待辦");
+      let index = 0;
+      const more = () => {
+        for (const task of matches.slice(index, index + 60)) {
+          const b = btn(list, task.text, () =>
+            this.schedule(task, key(this.first), 600),
+          );
+          b.addClass("dp-task");
+          b.createEl("small", { text: task.file.basename });
+          b.draggable = true;
+          b.ondragstart = (x) => {
+            this.task = task;
+            x.dataTransfer.setData("application/x-dolce-task", "1");
+            x.dataTransfer.effectAllowed = "copy";
+          };
+          b.ondragend = () => {
+            this.task = null;
+          };
+        }
+        index += 60;
+        if (index < matches.length) {
+          const next = btn(list, "更多待辦", () => {
+            next.remove();
+            more();
+          });
+        }
+      };
+      more();
+    }
+    schedule(task, d, a) {
+      new Edit(this, {
+        d,
+        a,
+        b: Math.min(a + 60, 1440),
+        t: task.text,
+        c: 0,
+        link: task.file,
+      }).open();
+    }
+    dropZone(el, d) {
+      el.ondragover = (x) => {
+        if (this.task) {
+          x.preventDefault();
+          x.stopPropagation();
+          x.dataTransfer.dropEffect = "copy";
+          el.addClass("dp-over");
+        }
+      };
+      el.ondragleave = () => el.removeClass("dp-over");
+      el.ondrop = (x) => {
+        if (!this.task) return;
+        x.preventDefault();
+        x.stopPropagation();
+        el.removeClass("dp-over");
+        const a = this.monthMode
+          ? 600
+          : clamp(
+              Math.floor(
+                ((x.clientY - el.getBoundingClientRect().top) * 4) / this.h,
+              ) * 15,
+              0,
+              1425,
+            );
+        this.schedule(this.task, d, a);
+        this.task = null;
+      };
+    }
     getViewType() {
       return TYPE;
     }
@@ -785,23 +1180,62 @@ const WithCalendar = (Base) =>
       this.cloudBtn = btn(bar, this.cloud.status, () => this.cloud.dialog());
       this.cloud.views.add(this);
       this.register(() => this.cloud.views.delete(this));
+      btn(
+        bar,
+        "月曆與待辦",
+        () => {
+          this.side.hidden = !this.side.hidden;
+          if (!this.side.hidden) {
+            this.miniDate = this.first;
+            this.drawMini();
+            this.tasks();
+          }
+        },
+        "panel-left",
+      ).addClass("dp-toggle");
       this.caption = bar.createEl("strong");
-      btn(bar, "今天", () => this.go(day(new Date(), -Math.floor(this.n / 3))));
-      btn(bar, "上一頁", () => this.shift(-this.n), "chevron-left");
-      btn(bar, "下一頁", () => this.shift(this.n), "chevron-right");
+      btn(bar, "今天", () =>
+        this.go(
+          this.monthMode
+            ? new Date()
+            : day(new Date(), -Math.floor(this.n / 3)),
+        ),
+      );
+      btn(bar, "上一頁", () => this.slide(-1), "chevron-left");
+      btn(bar, "下一頁", () => this.slide(1), "chevron-right");
       const sel = bar.createEl("select", {
         attr: { "aria-label": "顯示天數" },
       });
       for (const n of [7, 5, 3, 1])
-        sel.createEl("option", { text: n + " 天", attr: { value: n } });
+        sel.createEl("option", {
+          text: n === 7 ? "週" : n === 1 ? "日" : n + " 天",
+          attr: { value: n },
+        });
+      sel.createEl("option", { text: "月", attr: { value: "month" } });
       this.sel = sel;
-      sel.onchange = () => this.layout();
+      sel.onchange = () => {
+        const anchor = this.monthMode
+          ? this.first
+          : day(this.first, Math.floor(this.n / 3));
+        this.setMode(
+          sel.value,
+          sel.value === "month"
+            ? anchor
+            : day(anchor, -Math.floor(+sel.value / 3)),
+        );
+      };
       btn(bar, "縮小時間軸", () => this.zoom(-12), "minus");
       btn(bar, "放大時間軸", () => this.zoom(12), "plus");
       btn(bar, "＋ 新增", () => this.edit(key(new Date()), 600)).addClass(
         "dc-add",
       );
-      const box = root.createDiv("dc-box"),
+      const body = root.createDiv("dp-body");
+      this.side = body.createDiv("dp-side");
+      this.side.hidden = true;
+      this.sidebar();
+      this.monthGrid = body.createDiv("dp-month");
+      this.monthGrid.hidden = true;
+      const box = (this.box = body.createDiv("dc-box")),
         rail = box.createDiv("dc-rail");
       rail.createDiv({ cls: "dc-zone", text: "本地" });
       this.hours = rail.createDiv("dc-hours");
@@ -884,7 +1318,7 @@ const WithCalendar = (Base) =>
       );
       if (gen !== this.seq) return;
       this.events = events.filter(Boolean);
-      if (this.cols && !this.dragging) this.paint();
+      if ((this.cols || this.monthMode) && !this.dragging) this.paint();
     }
     async save(e) {
       const v = this.app.vault;
@@ -893,18 +1327,21 @@ const WithCalendar = (Base) =>
           await this.cloud.write(e);
           return true;
         }
+        const path = e.file?.path || DIR + "/" + crypto.randomUUID() + ".md";
+        const suffix = e.link
+          ? "\n" +
+            this.app.fileManager.generateMarkdownLink(e.link, path) +
+            "\n"
+          : "";
         if (e.file)
           await v.process(e.file, (s) => {
             if (parse(s, e.file)?.raw !== e.raw)
               throw Error("行程已變更，請重新開啟");
-            return line(e) + s.slice(e.raw.length);
+            return line(e) + s.slice(e.raw.length) + suffix;
           });
         else {
           if (!v.getAbstractFileByPath(DIR)) await v.createFolder(DIR);
-          await v.create(
-            DIR + "/" + crypto.randomUUID() + ".md",
-            line(e) + "\n\n# 備註\n",
-          );
+          await v.create(path, line(e) + "\n\n# 備註\n" + suffix);
         }
         await this.loadEvents();
         return true;
@@ -928,11 +1365,17 @@ const WithCalendar = (Base) =>
       this.sc.scrollLeft += n * this.w;
     }
     go(d) {
+      this.miniDate = d;
+      this.drawMini();
       this.initialPosition = false;
       this.first = d;
       this.layout();
     }
     layout() {
+      if (this.monthMode) {
+        this.drawMonth();
+        return;
+      }
       const sc = this.sc;
       if (!sc.clientWidth) return;
       this.width = sc.clientWidth;
@@ -969,6 +1412,7 @@ const WithCalendar = (Base) =>
         h.createEl("b", { text: String(date.getDate()) });
         const col = g.createDiv("dc-day");
         col.dataset.date = d;
+        this.dropZone(col, d);
         col.style.height = 24 * this.h + "px";
         col.style.backgroundSize = "100% " + this.h + "px";
         if ([0, 6].includes(date.getDay())) col.addClass("dc-weekend");
@@ -981,6 +1425,7 @@ const WithCalendar = (Base) =>
       this.paint();
     }
     sync() {
+      if (this.monthMode) return;
       if (
         !this.sc.clientWidth ||
         !this.w ||
@@ -999,6 +1444,13 @@ const WithCalendar = (Base) =>
       if (!this.w) return;
       const j = Math.round(this.sc.scrollLeft / this.w);
       this.first = day(this.start, j);
+      if (
+        !this.side.hidden &&
+        key(this.first).slice(0, 7) !== key(this.miniDate).slice(0, 7)
+      ) {
+        this.miniDate = this.first;
+        this.drawMini();
+      }
       const end = day(this.first, this.n - 1);
       this.caption.textContent =
         this.first.getFullYear() +
@@ -1026,6 +1478,11 @@ const WithCalendar = (Base) =>
       }
     }
     paint() {
+      this.drawMini();
+      if (this.monthMode) {
+        this.drawMonth();
+        return;
+      }
       const groups = new Map(),
         ranges = [];
       for (const e of [...this.events, ...this.cloud.items]) {
@@ -1068,6 +1525,7 @@ const WithCalendar = (Base) =>
               m.open();
             },
           ).addClass("dc-ranges");
+          decorate(h.querySelector(".dc-ranges"), spans[0]);
         }
         const list = (groups.get(d) || []).sort(
           (a, b) => a.a - b.a || b.b - a.b,
@@ -1088,6 +1546,7 @@ const WithCalendar = (Base) =>
             });
             el.empty();
             el.className = "dc-event dc-c" + e.c;
+            decorate(el, e);
             if (((e.b - e.a) * this.h) / 60 < 45) el.addClass("dc-short");
             el.createEl("strong", { text: (e.google ? "G · " : "") + e.t });
             el.createSpan({ text: time(e.a) + " – " + time(e.b) });

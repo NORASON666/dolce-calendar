@@ -6,7 +6,7 @@ A rolling week inside Obsidian for desktop. Swipe horizontally, drag to reschedu
 
 ## Install · 桌面版安裝
 
-Download the ZIP from [Releases](https://github.com/NORASON666/dolce-calendar/releases/tag/0.3.3), extract the dolce-calendar folder into your vault’s .obsidian/plugins/ directory, reload Obsidian and enable Dolce Calendar in Community plugins. Or use BRAT with NORASON666/dolce-calendar.
+Download the ZIP from [Releases](https://github.com/NORASON666/dolce-calendar/releases/tag/0.4.0), extract the dolce-calendar folder into your vault’s .obsidian/plugins/ directory, reload Obsidian and enable Dolce Calendar in Community plugins. Or use BRAT with NORASON666/dolce-calendar.
 
 按 ⌘P 搜尋「開啟週曆」。在筆記裡執行「插入互動週曆」，移開游標或切換閱讀模式。也可以直接貼上以下區塊。
 
@@ -19,16 +19,32 @@ Download the ZIP from [Releases](https://github.com/NORASON666/dolce-calendar/re
 
 All embedded views show the same calendar. Click an empty time to create a local event. Local event notes are saved in Dolce Events. Keep the first line intact and put notes below it. Deleting a local event trashes its entire note. The interface is in Traditional Chinese.
 
-## Google Calendar · 0.3.3 preview
+## Planning · 排程
+
+![Week with the planning sidebar](planner.png)
+
+- Click the sidebar icon beside Google to show the mini month and pending Markdown tasks. Search by note or task. Drag a task onto a time slot or month date and confirm in the editor. Clicking a task starts at 10:00 on the first displayed date.
+- The sidebar uses Obsidian’s index of unchecked Markdown tasks outside Dolce Events. Refresh it after editing tasks. Scheduling preserves the checkbox, creates a separate event and links to the source note for local events. Repeating the action creates another event.
+- 按 Google 旁的側欄圖示開啟「月曆與待辦」。拖曳到時間格或月曆日期，確認後才儲存。點迷你月曆可跳日期，點大月曆的日期數字可開日檢視。
+- 在本機行程選「關聯既有筆記」後儲存，連結會附加到行程 Markdown。重新開啟行程可跳回筆記。Google 行程不附加本機筆記連結。
+- 待辦預設存成獨立的本機行程。若手動改存 Google，請先確認標題適合上傳。
+
+![Month](month.png)
+
+## Google Calendar · 0.4.0 preview
+
+For additional calendars, select 多日曆 before connecting. When already connected in primary-only mode, disconnect and authorize again to opt in. Choose your own secondary calendars in settings. The primary calendar stays enabled. The choices for additional calendars apply to this session. Shared calendars you do not own are excluded.
+
+多日曆為選用功能。登入前勾選「多日曆」，完成授權後，在設定中勾選要顯示的自有日曆。行程色條沿用 Google 日曆顏色。建立時可指定目的日曆，既有行程固定寫回原日曆。共用登入、多日曆讀寫尚未通過真實帳號端對端驗收。
 
 Google sign-in is in testing. Only accounts added to the Google OAuth test audience can use shared sign-in. The public service has passed connectivity checks. A complete live sign-in and two-way sync through the service are still awaiting verification. Use a test account and a disposable event.
 
 1. Open Settings → Dolce Calendar. Read the [privacy notice](PRIVACY.md) before connecting. Uncheck the remember option for a session-only connection.
 2. Select 連接 Google 日曆 and complete authorization in the browser on the same computer. For direct sign-in with your own desktop OAuth client, expand 進階 instead.
-3. Check the Google event count in the calendar. Create a test event with Google 主日曆 as its destination. Confirm the time in Google Calendar before testing changes or deletion.
+3. Check the Google event count in the calendar. Create a test event with Google Calendar as its destination. Confirm the time in Google Calendar before testing changes or deletion.
 
-Google 共用登入目前僅限已加入測試名單的帳號。請先閱讀[隱私說明](PRIVACY.md)。在「設定 → Dolce Calendar」按「連接 Google 日曆」，用同一台電腦的瀏覽器授權。預設新增本機行程，選「Google 主日曆」才會上傳。全天與跨日行程顯示在日期列。多人會議、重複行程及非本人主辦的行程唯讀。
+Google 共用登入目前僅限已加入測試名單的帳號。請先閱讀[隱私說明](PRIVACY.md)。在「設定 → Dolce Calendar」按「連接 Google 日曆」，用同一台電腦的瀏覽器授權。預設新增本機行程，選「Google Calendar」才會上傳。全天與跨日行程顯示在日期列。多人會議、重複行程及非本人主辦的行程唯讀。
 
-The plugin refreshes the primary calendar every minute, roughly 90 days back and one year ahead. Special event types are omitted. No offline queue. After a network error, check Google before retrying. Disconnect in settings and revoke the grant in your Google account.
+The plugin refreshes the enabled calendars every minute, roughly 90 days back and one year ahead. Special event types are omitted. No offline queue. After a network error, check Google before retrying. Disconnect in settings and revoke the grant in your Google account.
 
 [Report an issue](https://github.com/NORASON666/dolce-calendar/issues) · [☕ 請我喝咖啡](https://portaly.cc/norason/support)

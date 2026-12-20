@@ -480,3 +480,195 @@ button.dc-range-item {
 .dc-edit label[hidden] {
   display: none;
 }
+.dp-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  position: relative;
+}
+.dp-body .dc-box {
+  min-width: 0;
+}
+.dp-body [hidden],
+.dp-links[hidden] {
+  display: none;
+}
+.dp-side {
+  flex: 0 0 246px;
+  overflow: auto;
+  padding: 14px;
+  background: var(--soft);
+  border-right: 1px solid var(--line);
+  color: var(--ink);
+}
+.dp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.dp-head button,
+.dp-cell button {
+  box-shadow: none;
+  background: transparent;
+  color: inherit;
+  padding: 2px 6px;
+}
+.dp-mini,
+.dp-month {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.dp-mini {
+  margin-bottom: 24px;
+  text-align: center;
+  gap: 1px;
+}
+.dp-month {
+  flex: 1;
+  overflow: auto;
+  grid-template-rows: 32px repeat(6, minmax(100px, 1fr));
+  min-width: 0;
+}
+.dp-weekday {
+  font-size: 12px;
+  text-align: center;
+  align-self: center;
+  color: var(--muted);
+}
+.dp-month .dp-weekday {
+  background: var(--paper);
+  line-height: 32px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.dp-cell {
+  position: relative;
+  min-width: 0;
+}
+.dp-cell button:first-child {
+  border-radius: 50%;
+  width: 28px;
+  height: 28px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.dp-month .dp-cell {
+  padding: 5px;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+}
+.dp-dim {
+  background: var(--soft);
+  color: var(--muted);
+}
+.dp-mini .dp-dim {
+  opacity: 0.55;
+}
+.dp-today button:first-child,
+.dp-cell button:first-child:hover {
+  background: #634be6;
+  color: white;
+}
+.dp-dot:after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 46%;
+  width: 4px;
+  height: 4px;
+  background: #957dfb;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.dp-cell button.dp-plus {
+  float: right;
+  height: 27px;
+  color: var(--muted);
+}
+.dc-root button.dp-chip {
+  display: block;
+  width: 100%;
+  white-space: nowrap;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 600;
+  height: 23px;
+  margin-top: 3px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--tone) 14%, var(--paper));
+  color: var(--ink);
+}
+.dp-side input {
+  width: 100%;
+  margin: 12px 0;
+}
+.dp-side small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.dp-side button.dp-task {
+  display: block;
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  background: var(--paper);
+  color: var(--ink);
+  height: auto;
+  box-shadow: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px;
+  margin-bottom: 6px;
+  cursor: grab;
+  -webkit-user-drag: element;
+}
+.dp-task small {
+  display: block;
+  margin-top: 4px;
+}
+.dp-over {
+  outline: 2px solid #7865fb;
+  outline-offset: -2px;
+  background-color: #987aff22;
+}
+.dp-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.dc-root button.dp-google {
+  border-left: 4px solid var(--dp-color, #7666df);
+}
+.dc-root button.dp-google.dc-event {
+  background: color-mix(in srgb, var(--dp-color, #7666df) 23%, var(--paper));
+  color: var(--ink);
+}
+.dp-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+.dp-choice i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+@container (max-width:820px) {
+  .dp-side {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: min(245px, 75%);
+    z-index: 9;
+    box-shadow: 4px 0 24px #15133421;
+  }
+  .dp-month {
+    grid-template-columns: repeat(7, minmax(86px, 1fr));
+  }
+}
