@@ -381,6 +381,8 @@ class Cloud {
       keep.checked = !!this.plugin.app.secretStorage;
       keep.disabled = !keep.checked;
       const help = r.createEl("p", { attr: { role: "status" } });
+      r.createEl("p", { text: "共用登入目前限 Google 測試名單。其他使用者可使用進階設定自備 OAuth，或只用本機行事曆。" });
+      r.createEl("a", { text: "隱私與資料使用說明", href: "https://github.com/NORASON666/dolce-calendar/blob/main/PRIVACY.md" });
       const start = btn(r, "連接 Google 日曆", async () => {
         start.disabled = true;
         help.textContent = "正在確認授權服務狀態…";
@@ -523,6 +525,11 @@ class Cloud {
       verifier = random();
     const server = (this.server = require("http").createServer(
       async (req, res) => {
+        if (req.method !== "GET" || !req.url?.startsWith("/?")) {
+          res.writeHead(400);
+          res.end("Invalid callback.");
+          return;
+        }
         const url = new URL("http://127.0.0.1" + req.url);
         if (
           server === this.server &&
@@ -676,11 +683,13 @@ class Cloud {
   }
   async api(s, path, method = "GET", body, etag, calendar = "primary") {
     if (!s || this.session !== s) throw Error();
-    if (Date.now() > s.until)
-      await this.token(s, {
+    if (Date.now() > s.until) {
+      s.refreshing ??= this.token(s, {
         grant_type: "refresh_token",
         refresh_token: s.refresh,
-      });
+      }).finally(() => { delete s.refreshing; });
+      await s.refreshing;
+    }
     if (this.session !== s) throw Error();
     const res = await requestUrl({
       url:
@@ -1130,7 +1139,7 @@ class Edit extends Modal {
         try {
           if ((await this.app.vault.read(e.file)) !== e.original)
             throw Error("筆記已變更，請重新開啟");
-          await this.app.vault.trash(e.file, false);
+          await this.app.fileManager.trashFile(e.file);
           this.close();
           this.v.loadEvents();
         } catch (err) {

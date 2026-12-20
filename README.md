@@ -1,5 +1,7 @@
 # Dolce Calendar
 
+**Desktop · MIT · 繁體中文介面** — Local calendars work without an account. Managed Google login is limited to approved test users. [Privacy](PRIVACY.md) · [Support development](https://portaly.cc/norason/support)
+
 A rolling week inside Obsidian for desktop. Swipe horizontally, drag to reschedule, or pull the lower edge to resize. Events live in Markdown by default.
 
 ![Calendar visibility and colors with simulated Google data](sources.png)
@@ -8,7 +10,7 @@ Screenshot from Obsidian with simulated Google data · 圖中 Google 行程為�
 
 ## Install · 桌面版安裝
 
-Download the ZIP from [Releases](https://github.com/NORASON666/dolce-calendar/releases/tag/0.5.1), extract the dolce-calendar folder into your vault’s .obsidian/plugins/ directory, reload Obsidian and enable Dolce Calendar in Community plugins. Or use BRAT with NORASON666/dolce-calendar.
+Download the ZIP from [Releases](https://github.com/NORASON666/dolce-calendar/releases/tag/1.0.0), extract the dolce-calendar folder into your vault’s .obsidian/plugins/ directory, reload Obsidian and enable Dolce Calendar in Community plugins. Or use BRAT with NORASON666/dolce-calendar.
 
 按 ⌘P 搜尋「開啟週曆」。在筆記裡執行「插入互動週曆」，移開游標或切換閱讀模式。也可以直接貼上以下區塊。
 
@@ -33,7 +35,7 @@ All embedded views show the same calendar. Click an empty time to create a local
 
 ![Month](month.png)
 
-## Google Calendar · 0.5.1 preview
+## Google Calendar
 
 Click the sidebar icon beside Google. Under 我的日曆, toggle local Markdown, primary and secondary calendars. Click a Google color swatch to customize it locally. The reset arrow restores Google's color. Preferences are stored on this device per vault. Hiding a calendar never deletes events.
 
@@ -45,7 +47,7 @@ Click the sidebar icon beside Google. Under 我的日曆, toggle local Markdown,
 
 若要看學校行事曆或臺灣節日，請先在 Google 日曆加入該日曆。登入前勾選「共用與訂閱」，再到側欄勾選要顯示的項目。已登入舊版的帳號需中斷後重新授權。只提供忙碌狀態的日曆不會列出。
 
-Google sign-in is in testing. Only accounts added to the Google OAuth test audience can use shared sign-in. The public service has passed connectivity checks. A complete live sign-in and two-way sync through the service are still awaiting verification. Use a test account and a disposable event.
+Google sign-in is in testing. Only accounts added to the Google OAuth test audience can use shared sign-in. A single private event was created, rescheduled, read back and deleted on a test account. Other users can configure their own desktop OAuth client.
 
 1. Open Settings → Dolce Calendar. Read the [privacy notice](PRIVACY.md) before connecting. Uncheck the remember option for a session-only connection.
 2. Select 連接 Google 日曆 and complete authorization in the browser on the same computer. For direct sign-in with your own desktop OAuth client, expand 進階 instead.

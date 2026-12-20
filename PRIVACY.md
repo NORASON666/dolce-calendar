@@ -1,4 +1,4 @@
-# Dolce Calendar 0.5.1 preview · Privacy and data use
+# Dolce Calendar · Privacy and data use
 
 Dolce Calendar stores local events as Markdown files under Dolce Events in the current vault. Your own sync and backup settings apply. Removing the plugin leaves these files in place.
 
