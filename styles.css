@@ -756,3 +756,29 @@ button.dc-range-item {
   background: color-mix(in srgb, var(--dp-color, #7666df) 20%, var(--paper));
   color: var(--ink);
 }
+.dc-move:not([hidden]) {
+  background: var(--background-secondary);
+  border-left: 3px solid var(--interactive-accent);
+  padding: 10px 12px;
+  line-height: 1.5;
+  border-radius: 8px;
+  font-size: var(--font-ui-small);
+}
+.dc-actions button[hidden] {
+  display: none;
+}
+.dc-edit label.dc-all-day:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.dc-edit label > input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+.dc-edit select[aria-label="Google 日曆"] {
+  cursor: pointer;
+  max-width: 100%;
+  border: 1px solid var(--interactive-accent);
+}

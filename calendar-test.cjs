@@ -1,3 +1,5 @@
+let moveRequest,
+  moveStatus = 204;
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const calls = [];
@@ -5,6 +7,10 @@ const Stub = class {};
 const requestUrl = async (opts) => {
   const u = new URL(opts.url);
   calls.push({ method: opts.method, path: u.pathname });
+  if (u.pathname.endsWith("/move")) {
+    moveRequest = opts;
+    return { status: moveStatus };
+  }
   if (opts.method !== "GET") return { status: 204 };
   if (u.pathname.endsWith("calendarList"))
     return {
@@ -103,6 +109,44 @@ const Cloud = new Function(
   const [main, own, foreign] = next.calendars;
   assert(foreign.readOnly);
   assert(!foreign.enabled);
+  const original = next.items[0];
+  await assert.rejects(next.move(original, foreign.id));
+  await assert.rejects(next.move(original, main.id));
+  await assert.rejects(next.move({ ...original, etag: "changed" }, own.id));
+  await assert.rejects(next.move({ ...original, locked: true }, own.id));
+  const before = calls.length;
+  await next.move(original, own.id);
+  assert(own.enabled);
+  assert.deepEqual(
+    calls.slice(before).filter((x) => x.method !== "GET"),
+    [
+      {
+        method: "POST",
+        path: "/calendar/v3/calendars/primary/events/same/move",
+      },
+    ],
+  );
+  assert.equal(moveRequest.headers["If-Match"], original.etag);
+  assert.equal(
+    new URL(moveRequest.url).searchParams.get("destination"),
+    own.id,
+  );
+  assert(!moveRequest.body);
+  moveStatus = 412;
+  await assert.rejects(
+    next.move(
+      next.items.find((x) => x.calendar === own.id),
+      main.id,
+    ),
+    /雲端已變更/,
+  );
+  assert.equal(
+    new URL(moveRequest.url).searchParams.get("destination"),
+    "private",
+  );
+  moveStatus = 204;
+  next.change(own, false);
+  console.log("Move destination, read-only and conflict checks PASS");
   next.change(main, false);
   next.change(foreign, true, "#123456");
   await next.pull();

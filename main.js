@@ -834,6 +834,62 @@ class Cloud {
         );
     }
   }
+  // 使用 Google 原生移動，保留原有的描述、提醒和附件。
+  async move(e, destination) {
+    const session = this.session;
+    const from = this.calendars.find((c) => c.id === e.calendar);
+    const to = this.calendars.find((c) => c.id === destination);
+    if (
+      !session ||
+      !e.google ||
+      !e.id ||
+      !e.etag ||
+      e.locked ||
+      !from?.enabled ||
+      from.readOnly ||
+      !to ||
+      to.readOnly ||
+      from === to
+    )
+      throw Error("請選擇另一個自有日曆");
+    const current = this.items.find(
+      (x) => x.calendar === e.calendar && x.id === e.id,
+    );
+    if (!current || current.locked || current.etag !== e.etag)
+      throw Error("行程已更新，請重新開啟");
+    const query = new URLSearchParams({ destination: to.account || to.id });
+    try {
+      await this.api(
+        session,
+        "/" + encodeURIComponent(e.id) + "/move?" + query,
+        "POST",
+        undefined,
+        e.etag,
+        from.id,
+      );
+    } catch (err) {
+      if (this.session === session) await this.pull();
+      throw Error(
+        {
+          412: "雲端已變更，請重新開啟行程",
+          403: "Google 未允許這次移動，請確認兩個日曆的權限",
+          409: "目的日曆已有相同行程",
+          404: "找不到原行程，請重新整理",
+        }[err.message] || "無法確認移動結果，請先查看 Google 日曆",
+      );
+    }
+    if (this.session !== session) return;
+    this.items = this.items.filter(
+      (x) => x.calendar !== e.calendar || x.id !== e.id,
+    );
+    const target = this.calendars.find((c) => c.id === destination);
+    if (target && !target.enabled) {
+      target.enabled = true;
+      this.saveChoice(target);
+    }
+    this.updateChoices();
+    await this.pull();
+  }
   async write(e, remove = false) {
     if (
       !this.calendars.some(
@@ -897,7 +953,7 @@ class Edit extends Modal {
   onOpen() {
     const { contentEl: r, e } = this;
     r.addClass("dc-edit");
-    if (e.google)
+    if (e.google && e.locked)
       r.createEl("small", { text: e.calendarName || "Google Calendar" });
     if (e.locked) {
       this.setTitle(e.t);
@@ -925,6 +981,7 @@ class Edit extends Modal {
     const last = field("最後一天（含當日）", "date", e.last || e.d);
     const all = field("全天", "checkbox", "");
     all.checked = !!e.allDay;
+    all.parentElement.addClass("dc-all-day");
     d.onchange = () => {
       if (last.value < d.value || (last.value === e.d && !e.last))
         last.value = d.value;
@@ -938,11 +995,27 @@ class Edit extends Modal {
       .createEl("label", { text: "Google 日曆" })
       .createEl("select");
     for (const cal of this.v.cloud.calendars.filter(
-      (c) => c.enabled && !c.readOnly,
+      (c) => (e.google || c.enabled) && !c.readOnly,
     ))
-      source.createEl("option", { text: cal.name, attr: { value: cal.id } });
+      source.createEl("option", {
+        text: cal.name + (cal.enabled ? "" : "（已隱藏）"),
+        attr: { value: cal.id },
+      });
     if (e.calendar) source.value = e.calendar;
-    source.disabled = !!e.google;
+    source.disabled = !!e.google && source.options.length < 2;
+    source.setAttribute("aria-label", "Google 日曆");
+    const hint = r.createEl("div", {
+      cls: "dc-move",
+      attr: { role: "status" },
+    });
+    hint.hidden = !e.google;
+    if (e.google) {
+      c.parentElement.hidden = true;
+      r.prepend(source.parentElement, hint);
+      if (source.disabled)
+        hint.setText("沒有其他可移入的自有日曆。請確認已授權多日曆。");
+      else hint.hidden = true;
+    }
     const target = r.createEl("label", { text: "儲存位置" }).createEl("select");
     target.createEl("option", {
       text: "本機 Markdown",
@@ -955,6 +1028,7 @@ class Edit extends Modal {
       });
     target.value = e.google ? "google" : "local";
     target.disabled = !!(e.file || e.google);
+    if (e.google) target.parentElement.hidden = true;
     target.onchange = () => {
       const cloud = target.value === "google";
       c.disabled = cloud;
@@ -1020,21 +1094,28 @@ class Edit extends Modal {
     };
     target.onchange();
     const actions = r.createDiv("dc-actions");
+    let removeBtn;
     if (e.google) {
-      const del = btn(actions, "從 Google 刪除", async () => {
+      const del = (removeBtn = btn(actions, "從 Google 刪除", async () => {
         if (del.textContent !== "確認刪除？") {
           del.textContent = "確認刪除？";
           return;
         }
         del.disabled = true;
         try {
+          if (editingSession !== this.v.cloud.session)
+            throw Error("請重新開啟行程");
+          save.disabled = true;
+          source.disabled = true;
           await this.v.cloud.write(e, true);
           this.close();
         } catch (err) {
           new Notice(err.message);
           del.disabled = false;
+          save.disabled = false;
+          source.disabled = source.options.length < 2;
         }
-      });
+      }));
     }
     if (e.file) {
       btn(actions, "開啟筆記", () => {
@@ -1058,12 +1139,56 @@ class Edit extends Modal {
       });
     }
     const editingSession = this.v.cloud.session;
+    const fields = [t, d, a, b, last, all];
+    const original = fields.map((f) => (f === all ? f.checked : f.value));
+    const moving = () => e.google && source.value !== e.calendar;
+    const dirty = () =>
+      fields.some((f, i) => (f === all ? f.checked : f.value) !== original[i]);
+    const refreshMove = () => {
+      if (!e.google || source.options.length < 2) return;
+      const dest = this.v.cloud.calendars.find((x) => x.id === source.value);
+      hint.hidden = !moving();
+      if (moving())
+        hint.setText(
+          dirty()
+            ? "要同時修改內容，請先切回原日曆儲存，再移動。"
+            : (e.calendarName || "原日曆") +
+                " → " +
+                dest?.name +
+                "。目的日曆的共用者可能看見行程。" +
+                (dest?.enabled ? "" : "移動後會顯示目的日曆。"),
+        );
+      save.setText(moving() ? "確認移動" : "儲存");
+      save.disabled = moving() && dirty();
+      removeBtn.hidden = moving();
+      removeBtn.setText("從 Google 刪除");
+    };
     const save = btn(actions, "儲存", async () => {
       if (
         target.value === "google" &&
         (!source.value || editingSession !== this.v.cloud.session)
       )
         return new Notice("請重新選擇可寫入的日曆");
+      if (moving()) {
+        if (dirty()) return;
+        save.disabled = source.disabled = true;
+        for (const field of fields) field.disabled = true;
+        try {
+          await this.v.cloud.move(e, source.value);
+          this.close();
+          new Notice(
+            "已移動至 " +
+              source.selectedOptions[0].textContent.replace(/（已隱藏）$/, ""),
+          );
+        } catch (err) {
+          new Notice(err.message);
+          for (const field of fields) field.disabled = false;
+          source.disabled = false;
+          target.onchange();
+          refreshMove();
+        }
+        return;
+      }
       if (
         !t.value.trim() ||
         !d.value ||
@@ -1105,8 +1230,10 @@ class Edit extends Modal {
       save.disabled = false;
     });
     save.addClass("mod-cta");
+    source.onchange = refreshMove;
+    for (const f of fields) f.addEventListener("input", refreshMove);
     t.onkeydown = (x) => {
-      if (x.key === "Enter" && !x.isComposing) save.click();
+      if (x.key === "Enter" && !x.isComposing && !moving()) save.click();
     };
     t.focus();
   }

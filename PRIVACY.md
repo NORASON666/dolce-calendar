@@ -1,4 +1,4 @@
-# Dolce Calendar 0.5.0 preview · Privacy and data use
+# Dolce Calendar 0.5.1 preview · Privacy and data use
 
 Dolce Calendar stores local events as Markdown files under Dolce Events in the current vault. Your own sync and backup settings apply. Removing the plugin leaves these files in place.
 
@@ -17,3 +17,5 @@ Contact Norason through [project issues](https://github.com/NORASON666/dolce-cal
 共用登入透過開發者設於 Cloudflare 的授權服務交換授權碼、驗證碼及權杖。服務程式不記錄或保存憑證，會依 IP 限制請求頻率。日曆內容由外掛直接向 Google 讀寫。進階模式可使用自己的桌面版用戶端直接向 Google 授權。支援的版本預設勾選記住共用連線，可在授權前取消。其他外掛可能讀取 Obsidian Secret Storage。解除安裝前請先中斷連線，並到 Google 帳號撤銷授權。
 
 多日曆會額外要求讀取日曆清單，勾選共用與訂閱時，會額外要求唯讀行程權限。顯示偏好與配色保存在本機儲存庫設定，中斷後保留。多日曆以雜湊識別碼區分，單一主日曆模式使用此儲存庫共用的偏好。側欄讀取有未完成待辦的本機筆記。拖曳排程不改寫原筆記。若手動將儲存位置改成 Google，會上傳行程標題（預填待辦文字）及時間。
+
+Moving an event sends the destination calendar ID to Google and changes the organizer. People who have access to the destination calendar may see the event.

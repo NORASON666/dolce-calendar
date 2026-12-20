@@ -8,7 +8,7 @@ Screenshot from Obsidian with simulated Google data · 圖中 Google 行程為�
 
 ## Install · 桌面版安裝
 
-Download the ZIP from [Releases](https://github.com/NORASON666/dolce-calendar/releases/tag/0.5.0), extract the dolce-calendar folder into your vault’s .obsidian/plugins/ directory, reload Obsidian and enable Dolce Calendar in Community plugins. Or use BRAT with NORASON666/dolce-calendar.
+Download the ZIP from [Releases](https://github.com/NORASON666/dolce-calendar/releases/tag/0.5.1), extract the dolce-calendar folder into your vault’s .obsidian/plugins/ directory, reload Obsidian and enable Dolce Calendar in Community plugins. Or use BRAT with NORASON666/dolce-calendar.
 
 按 ⌘P 搜尋「開啟週曆」。在筆記裡執行「插入互動週曆」，移開游標或切換閱讀模式。也可以直接貼上以下區塊。
 
@@ -33,13 +33,13 @@ All embedded views show the same calendar. Click an empty time to create a local
 
 ![Month](month.png)
 
-## Google Calendar · 0.5.0 preview
+## Google Calendar · 0.5.1 preview
 
 Click the sidebar icon beside Google. Under 我的日曆, toggle local Markdown, primary and secondary calendars. Click a Google color swatch to customize it locally. The reset arrow restores Google's color. Preferences are stored on this device per vault. Hiding a calendar never deletes events.
 
 1. For your other calendars, check 多日曆 before connecting. For shared and subscribed calendars, also check 共用與訂閱. Reconnect to change permissions. Existing subscriptions with readable event details can be displayed. Free/busy-only calendars are excluded.
 2. Only the primary calendar starts enabled for a new multi-calendar account. Select additional calendars in the sidebar. Use the refresh icon to pick up new subscriptions.
-3. Shared calendars are read-only in Dolce even if Google allows edits. Only enabled calendars you own are available as Google destinations. Local Markdown remains available.
+3. Shared calendars are read-only in Dolce even if Google allows edits. New events can be saved to enabled calendars you own. Moving an existing editable Google event also allows hidden owned calendars and shows the destination after a successful move. Local Markdown remains available.
 
 按 Google 旁的側欄按鈕，在「我的日曆」勾選本機、主日曆與其他日曆。點色點可以改配色，點還原箭頭即可恢復 Google 原色。切換顯示和改色只影響本機，週曆、月曆與筆記內嵌檢視共用同一份偏好。
 
@@ -56,3 +56,11 @@ Google 共用登入目前僅限已加入測試名單的帳號。請先閱讀[隱
 The plugin refreshes the enabled calendars every minute, roughly 90 days back and one year ahead. Special event types are omitted. No offline queue. After a network error, check Google before retrying. Disconnect in settings and revoke the grant in your Google account.
 
 [Report an issue](https://github.com/NORASON666/dolce-calendar/issues) · [☕ 請我喝咖啡](https://portaly.cc/norason/support)
+
+## Move an existing Google event · 移動既有行程
+
+Open an editable event and select a different Google calendar at the top. Check who can access that calendar before confirming. Dolce uses Google’s [Events.move](https://developers.google.com/workspace/calendar/api/v3/reference/events/move) to change the organizer. Save other edits separately first. Recurring events, meetings with guests and shared calendars remain read-only. Tested with simulated events.
+
+點開自己的單次 Google 行程，在最上方「Google 日曆」選擇目的地，核對來源與目的地後按「確認移動」。目的日曆的共用者可能看見行程。若同時要修改標題或時間，請先儲存修改，再重新開啟並移動。
+
+![Move preview with simulated events](move.png)
