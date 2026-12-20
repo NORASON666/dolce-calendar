@@ -19,12 +19,17 @@ Download the ZIP from [Releases](https://github.com/NORASON666/dolce-calendar/re
 
 All embedded views show the same calendar. Click an empty time to create a local event. Local event notes are saved in Dolce Events. Keep the first line intact and put notes below it. Deleting a local event trashes its entire note. The interface is in Traditional Chinese.
 
-## Optional Google Calendar preview
+## Google Calendar · 0.3.0 preview
 
-Enable Calendar API in your own Google Cloud project. Configure the consent screen, add yourself as a test user if required, create a Desktop app OAuth client and download its JSON outside the vault. Choose 連接 Google, select that file and authorize in your browser. Reconnect after restarting. Disconnect using the Google button. Revoke access from your Google account to remove the grant.
+[Download 0.3.0](https://github.com/NORASON666/dolce-calendar/releases/tag/0.3.0). This preview requires your own OAuth desktop client. The shared sign-in service is disabled. Test with a separate calendar account before using real events.
 
-Google Calendar 是選用功能。請自備桌面版 OAuth JSON。新增時將「儲存位置」改為 Google 主日曆才會上傳。原有本機行程不會上傳。雲端卡片標示 G，修改、改期或確認刪除會直接寫入 Google。尚未完成真實帳號測試，請先用測試帳號。
+1. Enable the [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com) in your own project. Configure the OAuth audience and add your account as a test user if needed.
+2. Create a [Desktop app client](https://console.cloud.google.com/auth/clients). Keep the downloaded JSON outside the vault.
+3. Open Settings → Dolce Calendar. Import the file, optionally select 記住此裝置的連線, and approve access in the browser on the same computer.
+4. Create an event and choose Google 主日曆 under 儲存位置. Changes and confirmed deletions go directly to your primary Google calendar. Local notes stay local.
 
-The plugin contacts Google only for optional sign-in and calendar access. It requests calendar.events.owned and uses only the primary calendar. Credentials and remote events stay in memory. It fetches timed events every minute from roughly 90 days ago to one year ahead. No offline queue. All-day, multi-day and special event types are omitted. Recurring instances and meetings with attendees are read-only. No analytics or developer server. Google changes never create local Markdown copies.
+在設定中匯入自己的桌面版 OAuth JSON，再到同一台電腦的瀏覽器授權。預設新增本機行程，選「Google 主日曆」才會上傳。全天與跨日行程顯示在日期列，最後一天包含當日。跨日請用編輯視窗改期。多人會議、重複行程、部分特殊時間與非本人主辦的行程唯讀。尚未以真實帳號驗收。
 
-[☕ 請我喝咖啡](https://portaly.cc/norason/support)
+The plugin refreshes roughly 90 days back and one year ahead every minute while connected. Special event types are omitted. Recurring instances, attendee meetings and events spanning a timezone offset change are read-only. No offline queue. After a network error, check Google before retrying. Disconnect in settings and revoke the grant in your Google account.
+
+[Privacy and data use](PRIVACY.md) · [Report an issue](https://github.com/NORASON666/dolce-calendar/issues) · [☕ 請我喝咖啡](https://portaly.cc/norason/support)

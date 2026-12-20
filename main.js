@@ -49,42 +49,79 @@ function parse(text, file) {
 const { requestUrl, MarkdownRenderChild } = require("obsidian");
 const base = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
 function remote(x) {
-  if (
-    !x.start?.dateTime ||
-    !x.end?.dateTime ||
-    x.status === "cancelled" ||
-    (x.eventType && x.eventType !== "default")
-  )
+  if (x.status === "cancelled" || (x.eventType && x.eventType !== "default"))
     return;
-  const s = new Date(x.start.dateTime),
-    f = new Date(x.end.dateTime),
-    d = key(s),
-    a = s.getHours() * 60 + s.getMinutes(),
-    b =
-      key(f) === d
-        ? f.getHours() * 60 + f.getMinutes()
-        : key(f) === key(day(s, 1)) && !f.getHours() && !f.getMinutes()
-          ? 1440
-          : 0;
-  if (b <= a) return;
+  const allDay = !!x.start?.date;
+  if (allDay ? !x.end?.date : !x.start?.dateTime || !x.end?.dateTime) return;
+  const start = allDay ? at(x.start.date) : new Date(x.start.dateTime);
+  const finish = allDay ? at(x.end.date) : new Date(x.end.dateTime);
+  if (!(finish > start)) return;
+  const d = key(start),
+    a = allDay ? 0 : start.getHours() * 60 + start.getMinutes();
+  // Google 的全天結束日為不含當日，編輯器則顯示最後一天。
+  const b = allDay
+    ? 1440
+    : finish.getHours() * 60 + finish.getMinutes() || 1440;
+  const last = key(b === 1440 ? day(finish, -1) : finish);
+  const locked = !!(
+    x.recurringEventId ||
+    x.recurrence ||
+    x.attendees?.length ||
+    x.attendeesOmitted ||
+    x.locked ||
+    x.organizer?.self === false ||
+    start.getSeconds() ||
+    finish.getSeconds() ||
+    start.getMilliseconds() ||
+    finish.getMilliseconds() ||
+    start.getTimezoneOffset() !== finish.getTimezoneOffset() ||
+    (last === d && b <= a)
+  );
   return {
     id: x.id,
     etag: x.etag,
     d,
     a,
     b,
+    last: last === d ? undefined : last,
+    allDay,
     t: x.summary || "無標題",
     c: 1,
     google: true,
-    locked: !!(
-      x.recurringEventId ||
-      x.attendees?.length ||
-      x.locked ||
-      x.organizer?.self === false ||
-      s.getSeconds() ||
-      f.getSeconds()
-    ),
+    locked,
   };
+}
+const OFFICIAL = null;
+const KEY = "dolce-calendar-google-oauth";
+function valid(data) {
+  return (
+    typeof data?.client_id === "string" &&
+    /^[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/.test(data.client_id) &&
+    typeof data.client_secret === "string" &&
+    /^[a-zA-Z0-9_-]+$/.test(data.client_secret)
+  );
+}
+class GoogleSettings extends require("obsidian").PluginSettingTab {
+  display() {
+    this.refresh = () => {
+      this.containerEl.empty();
+      this.containerEl.createEl("h2", { text: "Google Calendar" });
+      this.cloud.form(this.containerEl.createDiv());
+      this.containerEl.createEl("a", {
+        text: "☕ 請我喝杯咖啡",
+        attr: {
+          href: "https://portaly.cc/norason/support",
+          target: "_blank",
+          rel: "noopener noreferrer",
+        },
+      });
+    };
+    this.refresh();
+  }
+  hide() {
+    this.refresh = null;
+    this.containerEl.empty();
+  }
 }
 class Cloud {
   constructor(plugin) {
@@ -94,60 +131,191 @@ class Cloud {
     this.status = "連接 Google";
   }
   show(msg) {
+    const changed = this.status !== msg;
     this.status = msg;
+    if (changed) this.render();
     for (const v of this.views) {
       v.cloudBtn.textContent = msg;
       if (v.cols && !v.dragging) v.paint();
     }
   }
   clear() {
+    this.pending = null;
     this.server?.close();
     this.server = null;
     this.session = null;
     this.items = [];
     this.show("連接 Google");
   }
+  restore() {
+    try {
+      const raw = this.plugin.app.secretStorage?.getSecret(KEY);
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      if (
+        !(data.managed
+          ? OFFICIAL && data.client_id === OFFICIAL.client_id
+          : valid(data)) ||
+        !data.refresh
+      )
+        throw Error();
+      this.session = { ...data, remember: true, until: 0 };
+      this.show("Google · 連線中");
+      this.pull();
+    } catch {
+      new Notice("無法還原 Google 連線，請在 Dolce Calendar 設定重新授權");
+    }
+  }
+  disconnect() {
+    try {
+      const store = this.plugin.app.secretStorage;
+      if (store?.getSecret(KEY)) store.setSecret(KEY, "");
+      if (store?.getSecret(KEY)) throw Error();
+    } catch {
+      new Notice("無法清除授權，請在 Obsidian 秘密儲存空間中移除 " + KEY, 9000);
+    }
+    this.clear();
+    this.render();
+  }
+  render() {
+    this.tab?.refresh?.();
+    this.modalRefresh?.();
+  }
   dialog() {
-    const m = new Modal(this.plugin.app),
-      r = m.contentEl;
+    const m = new Modal(this.plugin.app);
     m.setTitle("Google Calendar");
+    this.modalRefresh = () => this.form(m.contentEl);
+    m.onClose = () => {
+      this.modalRefresh = null;
+      m.contentEl.empty();
+    };
+    m.open();
+    this.modalRefresh();
+  }
+  form(r) {
+    r.empty();
+    r.addClass("dc-auth");
     if (this.session) {
       r.createEl("p", {
-        text: "主日曆 · 每分鐘更新。編輯 Google 行程會立即寫回 Google。",
+        text: this.status + " · 主日曆每分鐘更新。Google 行程變更會直接寫回。",
       });
-      btn(r, "立即同步", () => {
-        m.close();
-        this.pull();
-      });
-      btn(r, "中斷連線", () => {
-        this.clear();
-        m.close();
-      });
-    } else {
       r.createEl("p", {
-        text: "選擇自己的 Google Desktop OAuth JSON，再於瀏覽器授權。憑證僅存於記憶體，重開後需重新連線。本機筆記不會上傳。",
+        text: this.session.remember ? "已記住此裝置的連線" : "僅本次使用",
       });
-      const input = r.createEl("input", {
-        attr: { type: "file", accept: ".json" },
-      });
-      input.onchange = async () => {
-        try {
-          const { installed } = JSON.parse(await input.files[0].text());
-          if (
-            !installed?.client_id?.endsWith(".apps.googleusercontent.com") ||
-            !installed.client_secret
-          )
-            throw Error();
-          m.close();
-          this.connect(installed);
-        } catch {
-          new Notice("請選擇桌面版 OAuth 用戶端 JSON");
-        }
-      };
+      btn(r, "立即同步", () => this.pull());
+      btn(r, "中斷並清除連線", () => this.disconnect());
+      return;
     }
-    m.open();
+    if (this.server || this.pending) {
+      r.createEl("p", {
+        text: "請在瀏覽器完成 Google 授權，再回到 Obsidian。",
+      });
+      btn(r, "取消連線", () => {
+        this.clear();
+        this.render();
+      });
+      return;
+    }
+    if (OFFICIAL) {
+      r.createEl("p", {
+        text: "在瀏覽器選擇帳號並授權主日曆。Dolce 授權服務會代為交換及更新權杖，行程直接與 Google 同步。",
+      });
+      const keep = r
+        .createEl("label", { text: "使用 Obsidian Secret Storage 記住連線" })
+        .createEl("input", { attr: { type: "checkbox" } });
+      keep.checked = !!this.plugin.app.secretStorage;
+      keep.disabled = !keep.checked;
+      btn(r, "連接 Google 日曆", () =>
+        this.connect(
+          { client_id: OFFICIAL.client_id, managed: true },
+          keep.checked,
+        ),
+      ).addClass("mod-cta");
+      r = r.createEl("details");
+      r.createEl("summary", { text: "進階 · 自備 OAuth 用戶端" });
+    }
+    r.createEl("p", {
+      text: "使用 Google 桌面應用程式的 OAuth 憑證。請勿輸入 Gmail 密碼。",
+    });
+    const guide = r.createEl("details");
+    guide.createEl("summary", { text: "第一次使用？取得憑證" });
+    for (const [label, url] of [
+      [
+        "1 · 選擇專案，啟用 Calendar API",
+        "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com",
+      ],
+      [
+        "2 · 設定同意畫面，測試模式加入自己的帳號",
+        "https://console.cloud.google.com/auth/audience",
+      ],
+      [
+        "3 · 建立「桌面應用程式」用戶端",
+        "https://console.cloud.google.com/auth/clients",
+      ],
+    ])
+      guide.createEl("a", {
+        text: label,
+        attr: { href: url, target: "_blank", rel: "noopener noreferrer" },
+      });
+    const field = (text, type) =>
+      r.createEl("label", { text }).createEl("input", {
+        attr: { type, autocomplete: "off", spellcheck: "false" },
+      });
+    const id = field("Client ID", "text"),
+      secret = field("Client Secret", "password");
+    const file = field("或匯入桌面版 JSON 自動填寫", "file");
+    file.accept = ".json";
+    const remember = field("記住此裝置的連線", "checkbox");
+    remember.disabled = !this.plugin.app.secretStorage;
+    r.createEl("small", {
+      text: remember.disabled
+        ? "更新至 Obsidian 1.11.4 以上可記住連線。"
+        : "勾選後以 Obsidian Secret Storage 儲存用戶端憑證及更新權杖。同一儲存庫的其他外掛也可能讀取。",
+    });
+    const error = r.createEl("p", { attr: { role: "alert" } });
+    function fill(text) {
+      try {
+        const data = JSON.parse(text).installed;
+        if (!valid(data)) throw Error();
+        id.value = data.client_id;
+        secret.value = data.client_secret;
+        error.empty();
+      } catch {
+        id.value = secret.value = "";
+        error.textContent = "請使用桌面版 OAuth JSON。";
+      }
+    }
+    id.onpaste = (e) => {
+      const text = e.clipboardData.getData("text").trim();
+      if (text.startsWith("{")) {
+        e.preventDefault();
+        fill(text);
+      }
+    };
+    file.onchange = async () => {
+      try {
+        if (file.files[0]) fill(await file.files[0].text());
+      } catch {
+        error.textContent = "讀取失敗，請改用貼上。";
+      } finally {
+        file.value = "";
+      }
+    };
+    btn(r, "使用 Google 帳號授權", () => {
+      const data = {
+        client_id: id.value.trim(),
+        client_secret: secret.value.trim(),
+      };
+      if (!valid(data)) {
+        error.textContent =
+          "請確認 Client ID 和 Client Secret，或匯入桌面版 JSON。";
+        return;
+      }
+      id.value = secret.value = "";
+      this.connect(data, remember.checked);
+    }).addClass("mod-cta");
   }
-  connect({ client_id, client_secret }) {
+  connect({ client_id, client_secret, managed = false }, remember = false) {
     this.clear();
     const crypto = require("crypto"),
       random = () => crypto.randomBytes(32).toString("base64url"),
@@ -155,7 +323,18 @@ class Cloud {
       verifier = random();
     const server = (this.server = require("http").createServer(
       async (req, res) => {
-        const url = new URL(req.url, "http://127.0.0.1");
+        const url = new URL("http://127.0.0.1" + req.url);
+        if (
+          server === this.server &&
+          url.searchParams.get("state") === state &&
+          url.searchParams.has("error")
+        ) {
+          res.end("Authorization cancelled.");
+          this.clear();
+          this.render();
+          new Notice("Google 授權已取消");
+          return;
+        }
         if (
           url.searchParams.get("state") !== state ||
           !url.searchParams.get("code") ||
@@ -168,7 +347,12 @@ class Cloud {
         res.end("Return to Dolce Calendar.");
         server.close();
         this.server = null;
-        const s = (this.session = { client_id, client_secret });
+        const s = (this.pending = {
+          client_id,
+          client_secret,
+          remember,
+          managed,
+        });
         try {
           await this.token(s, {
             grant_type: "authorization_code",
@@ -176,17 +360,46 @@ class Cloud {
             redirect_uri,
             code_verifier: verifier,
           });
-          if (this.session === s) this.pull();
+          if (this.pending !== s) return;
+          this.pending = null;
+          this.session = s;
+          if (remember) {
+            try {
+              if (!s.refresh) throw Error();
+              this.plugin.app.secretStorage.setSecret(
+                KEY,
+                JSON.stringify({
+                  client_id,
+                  client_secret,
+                  managed,
+                  refresh: s.refresh,
+                }),
+              );
+            } catch {
+              s.remember = false;
+              new Notice("連線僅限本次，無法記住授權");
+            }
+          }
+          this.show("Google · 連線中");
+          this.pull();
         } catch {
-          if (this.session === s) {
+          if (this.pending === s) {
             this.clear();
-            new Notice("Google 授權失敗");
+            this.render();
+            new Notice("Google 授權失敗，請確認用戶端資料及測試使用者設定");
           }
         }
       },
     ));
     let redirect_uri;
-    server.on("error", () => new Notice("無法開啟本機授權連線"));
+    this.render();
+    server.on("error", () => {
+      if (this.server === server) {
+        this.clear();
+        this.render();
+        new Notice("無法開啟本機授權連線");
+      }
+    });
     server.listen(0, "127.0.0.1", () => {
       redirect_uri = "http://127.0.0.1:" + server.address().port + "/";
       window.open(
@@ -208,22 +421,29 @@ class Cloud {
       );
     });
     setTimeout(() => {
-      if (this.server === server) server.close();
+      if (this.server === server) {
+        this.clear();
+        this.render();
+        new Notice("Google 授權逾時，請重試");
+      }
     }, 180000);
   }
   async token(s, fields) {
     const data = (
       await requestUrl({
-        url: "https://oauth2.googleapis.com/token",
+        url: s.managed
+          ? OFFICIAL.endpoint
+          : "https://oauth2.googleapis.com/token",
         method: "POST",
         contentType: "application/x-www-form-urlencoded",
         body: new URLSearchParams({
           client_id: s.client_id,
-          client_secret: s.client_secret,
+          ...(s.managed ? {} : { client_secret: s.client_secret }),
           ...fields,
         }).toString(),
       })
     ).json;
+    if (!data.access_token) throw Error();
     s.access = data.access_token;
     s.refresh = data.refresh_token || s.refresh;
     s.until = Date.now() + (data.expires_in - 60) * 1000;
@@ -289,8 +509,15 @@ class Cloud {
       e.d >= key(day(new Date(), 366))
     )
       throw Error("唯讀或超出同步範圍");
-    const stamp = (m) => {
-      const d = at(e.d);
+    const last = e.last || e.d;
+    if (
+      last < e.d ||
+      last >= key(day(new Date(), 366)) ||
+      (last === e.d && e.b <= e.a)
+    )
+      throw Error("請確認行程日期和時間");
+    const stamp = (m, date) => {
+      const d = at(date);
       d.setHours(0, m, 0, 0);
       if (d.getHours() * 60 + d.getMinutes() !== m % 1440)
         throw Error("此時段不存在");
@@ -298,7 +525,11 @@ class Cloud {
     };
     const body = remove
       ? null
-      : { summary: e.t, start: stamp(e.a), end: stamp(e.b) };
+      : {
+          summary: e.t,
+          start: e.allDay ? { date: e.d } : stamp(e.a, e.d),
+          end: e.allDay ? { date: key(day(at(last), 1)) } : stamp(e.b, last),
+        };
     try {
       await this.api(
         this.session,
@@ -330,7 +561,14 @@ class Edit extends Modal {
     r.addClass("dc-edit");
     if (e.locked) {
       this.setTitle(e.t);
-      r.createEl("p", { text: e.d + " · " + title(e) + " · Google 唯讀" });
+      r.createEl("p", {
+        text:
+          e.d +
+          (e.last ? " 至 " + e.last : "") +
+          " · " +
+          (e.allDay ? "全天" : title(e)) +
+          " · Google 唯讀",
+      });
       return;
     }
     this.setTitle(e.file || e.google ? "編輯行程" : "新增行程");
@@ -344,6 +582,13 @@ class Edit extends Modal {
       d = field("日期", "date", e.d),
       a = field("開始", "time", time(e.a)),
       b = field("結束（00:00 代表午夜）", "time", time(e.b % 1440));
+    const last = field("最後一天（含當日）", "date", e.last || e.d);
+    const all = field("全天", "checkbox", "");
+    all.checked = !!e.allDay;
+    d.onchange = () => {
+      if (last.value < d.value || (last.value === e.d && !e.last))
+        last.value = d.value;
+    };
     const c = r.createEl("label", { text: "色彩" }).createEl("select");
     colors.forEach((x, i) =>
       c.createEl("option", { text: x, attr: { value: i } }),
@@ -362,8 +607,16 @@ class Edit extends Modal {
     target.value = e.google ? "google" : "local";
     target.disabled = !!(e.file || e.google);
     target.onchange = () => {
-      c.disabled = target.value === "google";
+      const cloud = target.value === "google";
+      c.disabled = cloud;
+      last.parentElement.hidden = all.parentElement.hidden = !cloud;
+      a.disabled = b.disabled = cloud && all.checked;
+      if (!cloud) {
+        last.value = d.value;
+        all.checked = false;
+      }
     };
+    all.onchange = target.onchange;
     target.onchange();
     const actions = r.createDiv("dc-actions");
     if (e.google) {
@@ -409,17 +662,25 @@ class Edit extends Modal {
         !d.value ||
         !a.value ||
         !b.value ||
-        mins(a.value) >= (mins(b.value) || 1440)
+        (target.value === "google" && (!last.value || last.value < d.value)) ||
+        (!all.checked &&
+          (target.value !== "google" || last.value === d.value) &&
+          mins(a.value) >= (mins(b.value) || 1440))
       )
-        return new Notice("請填入名稱及有效的同日時間");
+        return new Notice("請確認名稱、日期和起訖時間");
       save.disabled = true;
       if (
         await this.v.save({
           ...e,
           t: t.value.trim(),
           d: d.value,
-          a: mins(a.value),
-          b: mins(b.value) || 1440,
+          a: all.checked ? 0 : mins(a.value),
+          b: all.checked ? 1440 : mins(b.value) || 1440,
+          allDay: all.checked,
+          last:
+            target.value === "google" && last.value !== d.value
+              ? last.value
+              : undefined,
           google: target.value === "google",
           c: +c.value,
         })
@@ -705,12 +966,52 @@ const WithCalendar = (Base) =>
       }
     }
     paint() {
-      for (const { col, d } of this.cols) {
+      const groups = new Map(),
+        ranges = [];
+      for (const e of [...this.events, ...this.cloud.items]) {
+        if (e.last || e.allDay) {
+          ranges.push(e);
+          continue;
+        }
+        if (!groups.has(e.d)) groups.set(e.d, []);
+        groups.get(e.d).push(e);
+      }
+      for (const { col, d, h } of this.cols) {
         col.empty();
-        const list = this.events
-          .concat(this.cloud.items)
-          .filter((e) => e.d === d)
-          .sort((a, b) => a.a - b.a || b.b - a.b);
+        h.querySelector(".dc-ranges")?.remove();
+        const spans = ranges.filter((e) => e.d <= d && (e.last || e.d) >= d);
+        h.toggleClass("dc-spanning", !!spans.length);
+        if (spans.length) {
+          const label = (e) =>
+            (e.allDay
+              ? "全天"
+              : e.d === d
+                ? time(e.a) + " →"
+                : e.last === d
+                  ? "→ " + time(e.b)
+                  : "跨日") +
+            " · " +
+            e.t;
+          const edit = (e) => new Edit(this, e).open();
+          btn(
+            h,
+            (spans.length > 1 ? spans.length + " 筆 · " : "") + label(spans[0]),
+            () => {
+              if (spans.length === 1) return edit(spans[0]);
+              const m = new Modal(this.app);
+              m.setTitle(d);
+              for (const e of spans)
+                btn(m.contentEl, label(e), () => {
+                  m.close();
+                  edit(e);
+                }).addClass("dc-range-item");
+              m.open();
+            },
+          ).addClass("dc-ranges");
+        }
+        const list = (groups.get(d) || []).sort(
+          (a, b) => a.a - b.a || b.b - a.b,
+        );
         let group = [],
           until = 0;
         const flush = () => {
@@ -841,6 +1142,9 @@ class Inline extends WithCalendar(MarkdownRenderChild) {
 module.exports = class DolceCalendar extends Plugin {
   onload() {
     const cloud = new Cloud(this);
+    cloud.tab = Object.assign(new GoogleSettings(this.app, this), { cloud });
+    this.addSettingTab(cloud.tab);
+    cloud.restore();
     this.register(() => cloud.clear());
     this.registerInterval(window.setInterval(() => cloud.pull(), 60000));
     this.registerView(TYPE, (leaf) =>

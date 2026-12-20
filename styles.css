@@ -425,3 +425,58 @@
 .dc-root .dc-bar button.dc-add {
   background: #272147;
 }
+.dc-auth label,
+.dc-auth details a {
+  display: block;
+  margin: 12px 0;
+}
+.dc-auth input:not([type="checkbox"]) {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+.dc-auth input[type="checkbox"] {
+  vertical-align: middle;
+  margin-left: 10px;
+}
+.dc-auth [role="alert"] {
+  color: var(--text-error);
+}
+.dc-auth small {
+  color: var(--text-muted);
+}
+.dc-auth button {
+  margin: 6px 8px 6px 0;
+}
+.dc-date.dc-spanning {
+  position: relative;
+  height: 100%;
+  padding-bottom: 24px;
+}
+.dc-date button.dc-ranges {
+  position: absolute;
+  bottom: 3px;
+  left: 3%;
+  width: 94%;
+  height: 22px;
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: #ded6ff;
+  color: #332572;
+  border-radius: 7px;
+  font-size: 12px;
+  padding: 0 6px;
+}
+button.dc-range-item {
+  display: block;
+  width: 100%;
+  white-space: normal;
+  height: auto;
+  min-height: 36px;
+  margin: 6px 0;
+}
+.dc-edit label[hidden] {
+  display: none;
+}
