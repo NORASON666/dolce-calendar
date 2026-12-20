@@ -2,11 +2,13 @@
 
 A rolling week inside Obsidian for desktop. Swipe horizontally, drag to reschedule, or pull the lower edge to resize. Events live in Markdown by default.
 
-![Dolce week](week.png)
+![Calendar visibility and colors with simulated Google data](sources.png)
+
+Screenshot from Obsidian with simulated Google data · 圖中 Google 行程為模擬資料。
 
 ## Install · 桌面版安裝
 
-Download the ZIP from [Releases](https://github.com/NORASON666/dolce-calendar/releases/tag/0.4.0), extract the dolce-calendar folder into your vault’s .obsidian/plugins/ directory, reload Obsidian and enable Dolce Calendar in Community plugins. Or use BRAT with NORASON666/dolce-calendar.
+Download the ZIP from [Releases](https://github.com/NORASON666/dolce-calendar/releases/tag/0.5.0), extract the dolce-calendar folder into your vault’s .obsidian/plugins/ directory, reload Obsidian and enable Dolce Calendar in Community plugins. Or use BRAT with NORASON666/dolce-calendar.
 
 按 ⌘P 搜尋「開啟週曆」。在筆記裡執行「插入互動週曆」，移開游標或切換閱讀模式。也可以直接貼上以下區塊。
 
@@ -31,11 +33,17 @@ All embedded views show the same calendar. Click an empty time to create a local
 
 ![Month](month.png)
 
-## Google Calendar · 0.4.0 preview
+## Google Calendar · 0.5.0 preview
 
-For additional calendars, select 多日曆 before connecting. When already connected in primary-only mode, disconnect and authorize again to opt in. Choose your own secondary calendars in settings. The primary calendar stays enabled. The choices for additional calendars apply to this session. Shared calendars you do not own are excluded.
+Click the sidebar icon beside Google. Under 我的日曆, toggle local Markdown, primary and secondary calendars. Click a Google color swatch to customize it locally. The reset arrow restores Google's color. Preferences are stored on this device per vault. Hiding a calendar never deletes events.
 
-多日曆為選用功能。登入前勾選「多日曆」，完成授權後，在設定中勾選要顯示的自有日曆。行程色條沿用 Google 日曆顏色。建立時可指定目的日曆，既有行程固定寫回原日曆。共用登入、多日曆讀寫尚未通過真實帳號端對端驗收。
+1. For your other calendars, check 多日曆 before connecting. For shared and subscribed calendars, also check 共用與訂閱. Reconnect to change permissions. Existing subscriptions with readable event details can be displayed. Free/busy-only calendars are excluded.
+2. Only the primary calendar starts enabled for a new multi-calendar account. Select additional calendars in the sidebar. Use the refresh icon to pick up new subscriptions.
+3. Shared calendars are read-only in Dolce even if Google allows edits. Only enabled calendars you own are available as Google destinations. Local Markdown remains available.
+
+按 Google 旁的側欄按鈕，在「我的日曆」勾選本機、主日曆與其他日曆。點色點可以改配色，點還原箭頭即可恢復 Google 原色。切換顯示和改色只影響本機，週曆、月曆與筆記內嵌檢視共用同一份偏好。
+
+若要看學校行事曆或臺灣節日，請先在 Google 日曆加入該日曆。登入前勾選「共用與訂閱」，再到側欄勾選要顯示的項目。已登入舊版的帳號需中斷後重新授權。只提供忙碌狀態的日曆不會列出。
 
 Google sign-in is in testing. Only accounts added to the Google OAuth test audience can use shared sign-in. The public service has passed connectivity checks. A complete live sign-in and two-way sync through the service are still awaiting verification. Use a test account and a disposable event.
 

@@ -49,14 +49,17 @@ const Cloud = new Function(
   "module",
   fs.readFileSync("main.js", "utf8") + ";return Cloud",
 )(
-  () => ({
-    Plugin: Stub,
-    Modal: Stub,
-    ItemView: Stub,
-    MarkdownRenderChild: Stub,
-    PluginSettingTab: Stub,
-    requestUrl,
-  }),
+  (name) =>
+    name === "crypto"
+      ? require(name)
+      : {
+          Plugin: Stub,
+          Modal: Stub,
+          ItemView: Stub,
+          MarkdownRenderChild: Stub,
+          PluginSettingTab: Stub,
+          requestUrl,
+        },
   {},
 );
 (async () => {
@@ -87,4 +90,43 @@ const Cloud = new Function(
   await assert.rejects(c.write(event, true));
   assert(!calls.some((x) => x.path.includes("shared")));
   console.log("Calendar isolation PASS");
+  const values = new Map();
+  const plugin = {
+    app: {
+      loadLocalStorage: (k) => values.get(k),
+      saveLocalStorage: (k, v) => values.set(k, v),
+    },
+  };
+  const next = new Cloud(plugin);
+  next.session = { until: Infinity, multi: true, shared: true };
+  await next.pull();
+  const [main, own, foreign] = next.calendars;
+  assert(foreign.readOnly);
+  assert(!foreign.enabled);
+  next.change(main, false);
+  next.change(foreign, true, "#123456");
+  await next.pull();
+  assert.equal(next.items.length, 1);
+  assert(next.items[0].locked);
+  assert.equal(next.items[0].hue, "#123456");
+  await assert.rejects(next.write({ ...next.items[0], locked: false }, true));
+  await assert.rejects(
+    next.write({ ...next.items[0], locked: false, id: null }),
+  );
+  assert(!calls.some((x) => x.path.includes("shared") && x.method !== "GET"));
+  assert(
+    [...values.keys()].every(
+      (k) => !k.includes("shared") && !k.includes("private"),
+    ),
+  );
+  const reload = new Cloud(plugin);
+  reload.session = { until: Infinity, multi: true, shared: true };
+  await reload.pull();
+  assert(!reload.calendars[0].enabled);
+  assert.equal(reload.items[0].calendar, "shared");
+  assert.equal(reload.items[0].hue, "#123456");
+  reload.change(reload.calendars[2], false);
+  await reload.pull();
+  assert.equal(reload.items.length, 0);
+  console.log("Persistence and shared calendar write protection PASS");
 })();

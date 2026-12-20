@@ -672,3 +672,87 @@ button.dc-range-item {
     grid-template-columns: repeat(7, minmax(86px, 1fr));
   }
 }
+.dp-sources {
+  margin: 12px 0 18px;
+  padding: 10px 0;
+  border-block: 1px solid var(--background-modifier-border);
+  font-size: 13px;
+}
+.dp-sources .dp-head {
+  margin: 0 0 5px;
+}
+.dp-sources .dp-calendar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+}
+.dp-sources .dp-calendar label {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 9px;
+  margin: 0;
+  cursor: pointer;
+}
+.dp-sources .dp-calendar input[type="checkbox"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.dp-calendar label span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dp-sources .dp-calendar input[type="color"] {
+  flex: none;
+  cursor: pointer;
+  width: 22px;
+  height: 22px;
+  padding: 2px;
+  border: none;
+  margin: 0;
+  border-radius: 50%;
+  background: none;
+}
+.dp-calendar input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.dp-calendar input[type="color"]::-webkit-color-swatch {
+  border-radius: 50%;
+  border: 1px solid var(--background-modifier-border);
+}
+.dp-sources .dp-calendar button {
+  padding: 2px;
+  width: 22px;
+  height: 22px;
+  background: none;
+  box-shadow: none;
+}
+.dp-sources .dp-calendar small {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+.dp-sources > strong {
+  display: block;
+  font-size: 12px;
+  margin-top: 10px;
+  color: var(--text-muted);
+}
+.dp-sources > small {
+  display: block;
+  line-height: 1.5;
+  margin: 5px 0;
+}
+.dp-connect {
+  width: 100%;
+  margin-top: 6px;
+}
+.dc-root .dp-cell .dp-google,
+.dc-root .dc-date .dp-google {
+  background: color-mix(in srgb, var(--dp-color, #7666df) 20%, var(--paper));
+  color: var(--ink);
+}

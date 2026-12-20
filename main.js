@@ -136,10 +136,128 @@ class GoogleSettings extends require("obsidian").PluginSettingTab {
 class Cloud {
   constructor(plugin) {
     this.plugin = plugin;
+    this.local = { name: "本機 Markdown", enabled: true, local: true };
+    this.restoreChoice(this.local);
     this.items = [];
     this.calendars = [primary()];
     this.views = new Set();
     this.status = "連接 Google";
+  }
+  // 本機只保存顯示選擇，不寫入帳號、日曆名稱或授權資料。
+  prefKey(cal) {
+    if (cal.local) return "dolce-calendar-local";
+    const owner = this.session?.account;
+    if (!owner && this.session?.multi) return null;
+    const id = JSON.stringify([owner || "primary-only", cal.id]);
+    return (
+      "dolce-calendar-" +
+      require("crypto").createHash("sha256").update(id).digest("hex")
+    );
+  }
+  restoreChoice(cal) {
+    cal.originalColor = cal.color;
+    const k = this.prefKey(cal);
+    if (!k) return;
+    try {
+      const pref = this.plugin.app?.loadLocalStorage(k);
+      if (typeof pref?.enabled === "boolean") cal.enabled = pref.enabled;
+      if (!cal.local && /^#[0-9a-f]{6}$/i.test(pref?.color))
+        cal.color = pref.color;
+    } catch {}
+  }
+  saveChoice(cal) {
+    const k = this.prefKey(cal);
+    if (!k) return;
+    try {
+      this.plugin.app?.saveLocalStorage(k, {
+        enabled: cal.enabled,
+        color: cal.color === cal.originalColor ? null : cal.color,
+      });
+    } catch {
+      new Notice("無法儲存日曆偏好，變更僅本次有效。");
+    }
+  }
+  updateChoices() {
+    for (const v of this.views) {
+      if (v.sources && !v.side.hidden) this.choices(v.sources);
+      if ((v.cols || v.monthMode) && !v.dragging) v.paint();
+    }
+    this.render();
+  }
+  change(cal, enabled, color) {
+    if (cal !== this.local && !this.calendars.includes(cal)) return;
+    const changed = enabled !== cal.enabled;
+    cal.enabled = enabled;
+    if (color && /^#[0-9a-f]{6}$/i.test(color)) cal.color = color;
+    this.saveChoice(cal);
+    if (!cal.local) {
+      this.items = this.items.filter((e) => e.calendar !== cal.id || enabled);
+      for (const e of this.items) if (e.calendar === cal.id) e.hue = cal.color;
+    }
+    this.updateChoices();
+    if (changed && !cal.local) {
+      this.show("Google · 更新中");
+      this.pull();
+    }
+  }
+  choices(el) {
+    el.empty();
+    const head = el.createDiv("dp-head");
+    head.createEl("strong", { text: "我的日曆" });
+    if (this.session)
+      btn(
+        head,
+        "刷新日曆清單",
+        () => {
+          this.session.loaded = false;
+          this.pull();
+        },
+        "refresh-cw",
+      );
+    const rowFor = (cal) => {
+      const row = el.createDiv("dp-calendar");
+      const label = row.createEl("label");
+      const check = label.createEl("input", {
+        attr: { type: "checkbox", "aria-label": cal.name },
+      });
+      check.checked = cal.enabled;
+      check.onchange = () => this.change(cal, check.checked);
+      const name = label.createSpan({ text: cal.name });
+      name.title = cal.name;
+      if (cal.readOnly) row.createEl("small", { text: "唯讀" });
+      if (cal.local) return;
+      const color = row.createEl("input", {
+        attr: {
+          type: "color",
+          "aria-label": cal.name + " 顏色",
+          title: "變更本機顯示顏色",
+        },
+      });
+      color.value = cal.color;
+      color.onchange = () => this.change(cal, cal.enabled, color.value);
+      if (cal.color !== cal.originalColor)
+        btn(
+          row,
+          "還原 " + cal.name + " 顏色",
+          () => this.change(cal, cal.enabled, cal.originalColor),
+          "rotate-ccw",
+        );
+    };
+    rowFor(this.local);
+    if (!this.session) {
+      btn(el, "連接 Google", () => this.dialog()).addClass("dp-connect");
+      return;
+    }
+    for (const cal of this.calendars.filter((c) => !c.readOnly)) rowFor(cal);
+    const shared = this.calendars.filter((c) => c.readOnly);
+    if (shared.length) el.createEl("strong", { text: "共用與訂閱" });
+    shared.forEach(rowFor);
+    if (!this.session.shared)
+      el.createEl("small", {
+        text: "要讀取共用日曆，請在設定中重新連線並勾選共用與訂閱。",
+      });
+    if (!this.local.enabled && !this.calendars.some((c) => c.enabled))
+      el.createEl("small", { text: "所有日曆已隱藏，勾選即可顯示。" });
   }
   show(msg) {
     const changed = this.status !== msg;
@@ -159,6 +277,7 @@ class Cloud {
     this.items = [];
     this.calendars = [primary()];
     this.show("連接 Google");
+    this.updateChoices();
   }
   restore() {
     try {
@@ -221,26 +340,7 @@ class Cloud {
       r.createEl("p", {
         text: this.session.remember ? "已記住此裝置的連線" : "僅本次使用",
       });
-      if (!this.session.multi)
-        r.createEl("small", {
-          text: "若需其他日曆，請中斷後勾選多日曆再授權。",
-        });
-      for (const cal of this.calendars) {
-        const row = r.createEl("label", { cls: "dp-choice" });
-        const toggle = row.createEl("input", { attr: { type: "checkbox" } });
-        toggle.checked = cal.enabled;
-        toggle.disabled = cal.id === "primary";
-        row.createEl("i").style.backgroundColor = cal.color;
-        row.createSpan({ text: cal.name });
-        toggle.onchange = () => {
-          cal.enabled = toggle.checked;
-          if (!cal.enabled) {
-            this.items = this.items.filter((e) => e.calendar !== cal.id);
-            this.show("Google · 更新中");
-          }
-          this.pull();
-        };
-      }
+      this.choices(r.createDiv("dp-sources"));
       btn(r, "立即同步", () => this.pull());
       btn(r, "中斷並清除連線", () => this.disconnect());
       return;
@@ -257,9 +357,20 @@ class Cloud {
     }
     const multi = r
       .createEl("label", {
-        text: "多日曆 · 另授權讀取日曆清單，僅載入自己擁有的日曆",
+        text: "多日曆 · 讀取日曆清單並選擇自己的日曆",
       })
       .createEl("input", { attr: { type: "checkbox" } });
+    const shared = r
+      .createEl("label", {
+        text: "共用與訂閱 · 額外授權唯讀存取所有可見日曆的行程",
+      })
+      .createEl("input", { attr: { type: "checkbox" } });
+    shared.onchange = () => {
+      if (shared.checked) multi.checked = true;
+    };
+    multi.onchange = () => {
+      if (!multi.checked) shared.checked = false;
+    };
     if (OFFICIAL) {
       r.createEl("p", {
         text: "在瀏覽器選擇帳號並授權主日曆。Dolce 授權服務會代為交換及更新權杖，行程直接與 Google 同步。",
@@ -296,6 +407,7 @@ class Cloud {
               client_id: OFFICIAL.client_id,
               managed: true,
               multi: multi.checked,
+              shared: shared.checked,
             },
             keep.checked,
           );
@@ -388,11 +500,20 @@ class Cloud {
         return;
       }
       id.value = secret.value = "";
-      this.connect({ ...data, multi: multi.checked }, remember.checked);
+      this.connect(
+        { ...data, multi: multi.checked, shared: shared.checked },
+        remember.checked,
+      );
     }).addClass("mod-cta");
   }
   connect(
-    { client_id, client_secret, managed = false, multi = false },
+    {
+      client_id,
+      client_secret,
+      managed = false,
+      multi = false,
+      shared = false,
+    },
     remember = false,
   ) {
     this.clear();
@@ -433,6 +554,7 @@ class Cloud {
           remember,
           managed,
           multi,
+          shared,
         });
         try {
           await this.token(s, {
@@ -457,6 +579,7 @@ class Cloud {
                   client_secret,
                   managed,
                   multi,
+                  shared,
                   refresh: s.refresh,
                 }),
               );
@@ -507,7 +630,10 @@ class Cloud {
             scope:
               "https://www.googleapis.com/auth/calendar.events.owned" +
               (multi
-                ? " https://www.googleapis.com/auth/calendar.calendarlist.readonly"
+                ? " https://www.googleapis.com/auth/calendar.calendarlist.readonly" +
+                  (shared
+                    ? " https://www.googleapis.com/auth/calendar.events.readonly"
+                    : "")
                 : ""),
             access_type: "offline",
             prompt: "consent",
@@ -584,19 +710,32 @@ class Cloud {
       const now = new Date(),
         rows = [];
       let partial = false;
-      if (s.multi && !s.loaded) {
+      if (!s.multi && !s.loaded) {
+        this.restoreChoice(this.calendars[0]);
+        s.loaded = true;
+        this.updateChoices();
+      }
+      if (s.multi && (!s.loaded || Date.now() > (s.reloadAt || Infinity))) {
         const calendars = [primary()];
         let token;
         try {
           do {
             const q = new URLSearchParams({
-              minAccessRole: "owner",
+              minAccessRole: s.shared ? "reader" : "owner",
+              showHidden: "true",
               maxResults: "250",
               ...(token ? { pageToken: token } : {}),
             });
             const data = await this.api(s, "?" + q, "GET", null, null, null);
             for (const item of data.items || []) {
-              if (!item.id || item.accessRole !== "owner" || item.deleted)
+              if (
+                !item.id ||
+                !(
+                  item.accessRole === "owner" ||
+                  (s.shared && ["reader", "writer"].includes(item.accessRole))
+                ) ||
+                item.deleted
+              )
                 continue;
               const cal = {
                 id: item.primary ? "primary" : item.id,
@@ -605,6 +744,8 @@ class Cloud {
                   ? item.backgroundColor
                   : "#566fd8",
                 enabled: !!item.primary,
+                readOnly: item.accessRole !== "owner",
+                account: item.primary ? item.id : undefined,
               };
               if (item.primary) calendars[0] = cal;
               else calendars.push(cal);
@@ -612,7 +753,14 @@ class Cloud {
             token = data.nextPageToken;
           } while (token);
           if (s !== this.session || s.ticket !== ticket) return;
+          s.reloadAt = Date.now() + 900000;
+          s.account = calendars[0].account;
+          for (const cal of calendars) this.restoreChoice(cal);
           this.calendars = calendars;
+          this.items = this.items.filter((e) =>
+            calendars.some((c) => c.id === e.calendar && c.enabled),
+          );
+          this.updateChoices();
           s.loaded = true;
           this.render();
         } catch {
@@ -620,6 +768,7 @@ class Cloud {
         }
       }
       for (const cal of this.calendars.filter((c) => c.enabled)) {
+        const offset = rows.length;
         try {
           let pageToken;
           do {
@@ -631,11 +780,13 @@ class Cloud {
               ...(pageToken ? { pageToken } : {}),
             });
             const data = await this.api(s, "?" + q, "GET", null, null, cal.id);
+            if (this.session !== s || ticket !== s.ticket) return;
             for (const x of data.items || []) {
               const e = remote(x);
               if (e)
                 rows.push({
                   ...e,
+                  locked: !!cal.readOnly || e.locked,
                   calendar: cal.id,
                   calendarName: cal.name,
                   hue: cal.color,
@@ -644,9 +795,15 @@ class Cloud {
             pageToken = data.nextPageToken;
           } while (pageToken);
         } catch (err) {
-          if (cal.id === "primary") throw err;
+          rows.length = offset;
+          if (s !== this.session || ticket !== s.ticket) return;
+          if (err.message === "401" || err.message === "422") throw err;
           partial = true;
-          if (s === this.session)
+          if (
+            s === this.session &&
+            err.message !== "403" &&
+            err.message !== "404"
+          )
             rows.push(
               ...this.items
                 .filter((e) => e.calendar === cal.id)
@@ -655,7 +812,11 @@ class Cloud {
         }
       }
       if (this.session === s && ticket === s.ticket) {
-        this.items = rows;
+        this.items = rows.map((e) => {
+          e.hue =
+            this.calendars.find((c) => c.id === e.calendar)?.color || e.hue;
+          return e;
+        });
         this.show(
           partial
             ? "Google · 部分日曆未更新"
@@ -675,8 +836,9 @@ class Cloud {
   }
   async write(e, remove = false) {
     if (
-      (e.calendar &&
-        !this.calendars.some((c) => c.id === e.calendar && c.enabled)) ||
+      !this.calendars.some(
+        (c) => c.id === (e.calendar || "primary") && c.enabled && !c.readOnly,
+      ) ||
       e.locked ||
       !this.session ||
       (e.id && !e.etag) ||
@@ -775,16 +937,18 @@ class Edit extends Modal {
     const source = r
       .createEl("label", { text: "Google 日曆" })
       .createEl("select");
-    for (const cal of this.v.cloud.calendars.filter((c) => c.enabled))
+    for (const cal of this.v.cloud.calendars.filter(
+      (c) => c.enabled && !c.readOnly,
+    ))
       source.createEl("option", { text: cal.name, attr: { value: cal.id } });
-    source.value = e.calendar || "primary";
+    if (e.calendar) source.value = e.calendar;
     source.disabled = !!e.google;
     const target = r.createEl("label", { text: "儲存位置" }).createEl("select");
     target.createEl("option", {
       text: "本機 Markdown",
       attr: { value: "local" },
     });
-    if (e.google || this.v.cloud.session)
+    if (e.google || (this.v.cloud.session && source.options.length))
       target.createEl("option", {
         text: "Google Calendar",
         attr: { value: "google" },
@@ -893,7 +1057,13 @@ class Edit extends Modal {
         }
       });
     }
+    const editingSession = this.v.cloud.session;
     const save = btn(actions, "儲存", async () => {
+      if (
+        target.value === "google" &&
+        (!source.value || editingSession !== this.v.cloud.session)
+      )
+        return new Notice("請重新選擇可寫入的日曆");
       if (
         !t.value.trim() ||
         !d.value ||
@@ -972,9 +1142,10 @@ const WithCalendar = (Base) =>
       const first = new Date(month.getFullYear(), month.getMonth(), 1, 12);
       const start = day(first, -(first.getDay() + 6) % 7);
       const today = key(new Date());
-      const events = [...this.events, ...this.cloud.items].sort(
-        (a, b) => a.a - b.a,
-      );
+      const events = [
+        ...(this.cloud.local.enabled ? this.events : []),
+        ...this.cloud.items,
+      ].sort((a, b) => a.a - b.a);
       for (const w of "一二三四五六日")
         root.createSpan({ cls: "dp-weekday", text: w });
       for (let i = 0; i < 42; i++) {
@@ -1037,6 +1208,7 @@ const WithCalendar = (Base) =>
       this.miniTitle = top.createEl("strong");
       btn(top, "下個月", () => move(1), "chevron-right");
       this.mini = s.createDiv("dp-mini");
+      this.sources = s.createDiv("dp-sources");
       const heading = s.createDiv("dp-head");
       heading.createEl("strong", { text: "待辦排程" });
       btn(heading, "重新整理待辦", () => this.tasks(), "refresh-cw");
@@ -1186,6 +1358,7 @@ const WithCalendar = (Base) =>
         () => {
           this.side.hidden = !this.side.hidden;
           if (!this.side.hidden) {
+            this.cloud.choices(this.sources);
             this.miniDate = this.first;
             this.drawMini();
             this.tasks();
@@ -1485,7 +1658,10 @@ const WithCalendar = (Base) =>
       }
       const groups = new Map(),
         ranges = [];
-      for (const e of [...this.events, ...this.cloud.items]) {
+      for (const e of [
+        ...(this.cloud.local.enabled ? this.events : []),
+        ...this.cloud.items,
+      ]) {
         if (e.last || e.allDay) {
           ranges.push(e);
           continue;
