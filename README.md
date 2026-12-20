@@ -1,6 +1,6 @@
 # Dolce Calendar
 
-**Desktop · MIT · 繁體中文介面** — Local calendars work without an account. Managed Google login is limited to approved test users. [Privacy](PRIVACY.md) · [Support development](https://portaly.cc/norason/support)
+**Desktop · MIT · 繁體中文介面** — Local calendars work without an account. Google sign-in is optional and may show an unverified app warning. [Privacy](PRIVACY.md) · [Support development](https://portaly.cc/norason/support)
 
 A rolling week inside Obsidian for desktop. Swipe horizontally, drag to reschedule, or pull the lower edge to resize. Events live in Markdown by default.
 
@@ -47,13 +47,13 @@ Click the sidebar icon beside Google. Under 我的日曆, toggle local Markdown,
 
 若要看學校行事曆或臺灣節日，請先在 Google 日曆加入該日曆。登入前勾選「共用與訂閱」，再到側欄勾選要顯示的項目。已登入舊版的帳號需中斷後重新授權。只提供忙碌狀態的日曆不會列出。
 
-Google sign-in is in testing. Only accounts added to the Google OAuth test audience can use shared sign-in. A single private event was created, rescheduled, read back and deleted on a test account. Other users can configure their own desktop OAuth client.
+If Google shows an unverified app warning, cancel sign-in and continue locally until verification is complete. A single private event was created, rescheduled, read back and deleted on a test account. Other users can configure their own desktop OAuth client.
 
 1. Open Settings → Dolce Calendar. Read the [privacy notice](PRIVACY.md) before connecting. Uncheck the remember option for a session-only connection.
 2. Select 連接 Google 日曆 and complete authorization in the browser on the same computer. For direct sign-in with your own desktop OAuth client, expand 進階 instead.
 3. Check the Google event count in the calendar. Create a test event with Google Calendar as its destination. Confirm the time in Google Calendar before testing changes or deletion.
 
-Google 共用登入目前僅限已加入測試名單的帳號。請先閱讀[隱私說明](PRIVACY.md)。在「設定 → Dolce Calendar」按「連接 Google 日曆」，用同一台電腦的瀏覽器授權。預設新增本機行程，選「Google Calendar」才會上傳。全天與跨日行程顯示在日期列。多人會議、重複行程及非本人主辦的行程唯讀。
+Google 共用登入可能顯示未驗證警告。若看到警告，建議取消並先使用本機行事曆。請先閱讀[隱私說明](PRIVACY.md)。在「設定 → Dolce Calendar」按「連接 Google 日曆」，用同一台電腦的瀏覽器授權。預設新增本機行程，選「Google Calendar」才會上傳。全天與跨日行程顯示在日期列。多人會議、重複行程及非本人主辦的行程唯讀。
 
 The plugin refreshes the enabled calendars every minute, roughly 90 days back and one year ahead. Special event types are omitted. No offline queue. After a network error, check Google before retrying. Disconnect in settings and revoke the grant in your Google account.
 
