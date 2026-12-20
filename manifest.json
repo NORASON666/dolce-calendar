@@ -1,7 +1,7 @@
 {
   "id": "dolce-calendar",
   "name": "Dolce Calendar",
-  "version": "0.3.0",
+  "version": "0.3.3",
   "minAppVersion": "1.6.0",
   "description": "Embed a rolling week in notes, drag local events, and optionally edit Google Calendar events.",
   "author": "Norason",

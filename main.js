@@ -91,7 +91,11 @@ function remote(x) {
     locked,
   };
 }
-const OFFICIAL = null;
+const OFFICIAL = {
+  client_id:
+    "397155376529-83fjcmef51htl71hdv3b22c7chr17vko.apps.googleusercontent.com",
+  endpoint: "https://dolce-calendar-auth.norason-dolce.workers.dev/token",
+};
 const KEY = "dolce-calendar-google-oauth";
 function valid(data) {
   return (
@@ -140,6 +144,7 @@ class Cloud {
     }
   }
   clear() {
+    this.failure = "";
     this.pending = null;
     this.server?.close();
     this.server = null;
@@ -195,9 +200,15 @@ class Cloud {
   form(r) {
     r.empty();
     r.addClass("dc-auth");
+    if (this.failure)
+      r.createEl("p", { text: this.failure, attr: { role: "alert" } });
     if (this.session) {
       r.createEl("p", {
-        text: this.status + " · 主日曆每分鐘更新。Google 行程變更會直接寫回。",
+        text:
+          this.status +
+          " · 已載入 " +
+          this.items.length +
+          " 筆 · 主日曆每分鐘更新。Google 行程變更會直接寫回。",
       });
       r.createEl("p", {
         text: this.session.remember ? "已記住此裝置的連線" : "僅本次使用",
@@ -225,12 +236,40 @@ class Cloud {
         .createEl("input", { attr: { type: "checkbox" } });
       keep.checked = !!this.plugin.app.secretStorage;
       keep.disabled = !keep.checked;
-      btn(r, "連接 Google 日曆", () =>
-        this.connect(
-          { client_id: OFFICIAL.client_id, managed: true },
-          keep.checked,
-        ),
-      ).addClass("mod-cta");
+      const help = r.createEl("p", { attr: { role: "status" } });
+      const start = btn(r, "連接 Google 日曆", async () => {
+        start.disabled = true;
+        help.textContent = "正在確認授權服務狀態…";
+        let timer;
+        try {
+          const response = await Promise.race([
+            requestUrl({
+              url: new URL("/health", OFFICIAL.endpoint).href,
+              throw: false,
+            }),
+            new Promise((_, reject) => {
+              timer = setTimeout(() => reject(Error()), 8000);
+            }),
+          ]);
+          if (!start.isConnected || this.pending || this.server || this.session)
+            return;
+          if (response.status !== 204) {
+            help.textContent =
+              "Dolce 授權服務尚未就緒。請稍後重試，或展開進階設定使用自己的 OAuth 憑證。";
+            return;
+          }
+          this.connect(
+            { client_id: OFFICIAL.client_id, managed: true },
+            keep.checked,
+          );
+        } catch {
+          help.textContent = "無法連到授權服務，請檢查網路後重試。";
+        } finally {
+          clearTimeout(timer);
+          start.disabled = false;
+        }
+      });
+      start.addClass("mod-cta");
       r = r.createEl("details");
       r.createEl("summary", { text: "進階 · 自備 OAuth 用戶端" });
     }
@@ -344,7 +383,8 @@ class Cloud {
           res.end();
           return;
         }
-        res.end("Return to Dolce Calendar.");
+        res.setHeader("Content-Type", "text/plain; charset=utf-8");
+        res.setHeader("Cache-Control", "no-store");
         server.close();
         this.server = null;
         const s = (this.pending = {
@@ -360,7 +400,10 @@ class Cloud {
             redirect_uri,
             code_verifier: verifier,
           });
-          if (this.pending !== s) return;
+          if (this.pending !== s) {
+            res.end("本次授權已取消。");
+            return;
+          }
           this.pending = null;
           this.session = s;
           if (remember) {
@@ -381,12 +424,22 @@ class Cloud {
             }
           }
           this.show("Google · 連線中");
+          res.end("Google 授權成功。請回到 Obsidian 確認主日曆同步狀態。");
           this.pull();
-        } catch {
+        } catch (err) {
+          const reason =
+            err.message === "401"
+              ? "Google 拒絕應用程式憑證（invalid_client）。請聯絡維護者或使用進階設定。"
+              : err.message === "422"
+                ? "授權碼已失效，請重新連線。"
+                : "未完成授權，請回到 Obsidian 重試。";
+          res.end(reason);
           if (this.pending === s) {
             this.clear();
+            this.failure = reason;
+            this.show("Google · 未連線");
             this.render();
-            new Notice("Google 授權失敗，請確認用戶端資料及測試使用者設定");
+            new Notice(reason, 10000);
           }
         }
       },
@@ -429,20 +482,21 @@ class Cloud {
     }, 180000);
   }
   async token(s, fields) {
-    const data = (
-      await requestUrl({
-        url: s.managed
-          ? OFFICIAL.endpoint
-          : "https://oauth2.googleapis.com/token",
-        method: "POST",
-        contentType: "application/x-www-form-urlencoded",
-        body: new URLSearchParams({
-          client_id: s.client_id,
-          ...(s.managed ? {} : { client_secret: s.client_secret }),
-          ...fields,
-        }).toString(),
-      })
-    ).json;
+    const result = await requestUrl({
+      throw: false,
+      url: s.managed
+        ? OFFICIAL.endpoint
+        : "https://oauth2.googleapis.com/token",
+      method: "POST",
+      contentType: "application/x-www-form-urlencoded",
+      body: new URLSearchParams({
+        client_id: s.client_id,
+        ...(s.managed ? {} : { client_secret: s.client_secret }),
+        ...fields,
+      }).toString(),
+    });
+    if (result.status >= 300) throw Error(String(result.status));
+    const data = result.json;
     if (!data.access_token) throw Error();
     s.access = data.access_token;
     s.refresh = data.refresh_token || s.refresh;
@@ -493,11 +547,17 @@ class Cloud {
       } while (pageToken);
       if (this.session === s && ticket === s.ticket) {
         this.items = rows;
-        this.show("Google ✓");
+        this.show("Google ✓ · " + rows.length + " 筆");
       }
-    } catch {
+    } catch (err) {
       if (this.session === s && ticket === s.ticket)
-        this.show("Google · 同步失敗");
+        this.show(
+          err.message === "403"
+            ? "Google · 日曆權限不足"
+            : err.message === "401" || err.message === "422"
+              ? "Google · 需重新授權"
+              : "Google · 同步失敗",
+        );
     }
   }
   async write(e, remove = false) {
